@@ -119,7 +119,7 @@ def build(package, build_dir, rosidlcpp, jobs):
     shutil.rmtree(build_dir, ignore_errors=True)
     for command in (
         ['cmake', '-S', str(package), '-B', str(build_dir), '-DBUILD_TESTING=OFF'],
-        ['cmake', '--build', str(build_dir), f'-j{jobs}'],
+        ['cmake', '--build', str(build_dir), f'-j{jobs}', '--', '-k'],
     ):
         result = subprocess.run(command, env=env, capture_output=True, text=True,
                                 errors='replace')
