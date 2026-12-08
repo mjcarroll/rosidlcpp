@@ -341,7 +341,8 @@ auto msg_type_to_cpp(const nlohmann::json &type) -> std::string {
   if (rosidlcpp_core::is_nestedtype(type)) {
     if (rosidlcpp_core::is_sequence(type) &&
         !rosidlcpp_core::is_bounded(type)) {  // Unbounded sequence
-      return "std::vector<" + cpp_type +
+      const std::string container = type["value_type"]["name"] == "uint8" ? "rosidl::Buffer<" : "std::vector<";
+      return container + cpp_type +
              ", typename std::allocator_traits<ContainerAllocator>::template "
              "rebind_alloc<" +
              cpp_type + ">>";
