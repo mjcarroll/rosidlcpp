@@ -18,6 +18,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -42,6 +43,16 @@
 
 namespace rosidlcpp_core {
 
+namespace {
+
+// Empty when unset, as in builds that do not source a ROS environment.
+auto ros_distro() -> std::string {
+  const char* value = std::getenv("ROS_DISTRO");
+  return value ? value : "";
+}
+
+}  // namespace
+
 GeneratorBase::GeneratorBase() : m_env{} {
   m_env.set_trim_blocks(true);
   m_env.set_lstrip_blocks(true);
@@ -60,7 +71,7 @@ GeneratorBase::GeneratorBase() : m_env{} {
   GENERATOR_BASE_REGISTER_FUNCTION("replace", 3, replace_string);
 
   // Constants
-  GENERATOR_BASE_REGISTER_CONSTANT("ROS_DISTRO", std::getenv("ROS_DISTRO"));
+  GENERATOR_BASE_REGISTER_CONSTANT("ROS_DISTRO", ros_distro());
   GENERATOR_BASE_REGISTER_CONSTANT("EMPTY_STRUCTURE_REQUIRED_MEMBER_NAME", EMPTY_STRUCTURE_REQUIRED_MEMBER_NAME);
   GENERATOR_BASE_REGISTER_CONSTANT("SERVICE_EVENT_MESSAGE_SUFFIX", SERVICE_EVENT_MESSAGE_SUFFIX);
   GENERATOR_BASE_REGISTER_CONSTANT("SERVICE_REQUEST_MESSAGE_SUFFIX", SERVICE_REQUEST_MESSAGE_SUFFIX);
