@@ -248,3 +248,32 @@ TEST(RosIdlParserTest, ParseMember) {
   EXPECT_EQ(parse_member(test_string_10), result_10);
   EXPECT_EQ(parse_member(test_string_11), result_11);
 }
+
+TEST(RosIdlParserTest, ParseMultiWordType) {
+  for (const auto* name : {"unsigned short", "unsigned long", "unsigned long long", "long long", "long double", "long"}) {
+    const std::string input = std::string{name} + " member_name;";
+    std::string_view view = input;
+    EXPECT_EQ(parse_type(view), name);
+  }
+  std::string_view spaced = "unsigned\n   long member_name;";
+  EXPECT_EQ(parse_type(spaced), "unsigned long");
+  // A member whose name starts like a type keyword is not part of the type.
+  std::string_view prefix = "long long_value;";
+  EXPECT_EQ(parse_type(prefix), "long");
+}
+
+TEST(RosIdlParserTest, ParseMultipleDeclarators) {
+  std::string_view input = "@key\n int32 a, b[2] , c;\n";
+  std::string wrapped = "struct S {\n" + std::string{input} + "};\n";
+  std::string_view view = wrapped;
+  const auto members = parse_structure(view)["members"];
+  ASSERT_EQ(members.size(), 3u);
+  EXPECT_EQ(members[0]["name"], "a");
+  EXPECT_EQ(members[1]["type"]["name"], "array");
+  EXPECT_EQ(members[1]["type"]["value_type"]["name"], "int32");
+  EXPECT_EQ(members[2]["type"]["name"], "int32");
+  EXPECT_TRUE(members[2]["key"]);
+
+  std::string_view broken = "int32 a b;";
+  EXPECT_THROW(parse_member(broken), std::runtime_error);
+}

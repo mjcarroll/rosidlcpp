@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -118,7 +119,7 @@ auto remove_white_space(std::string_view content_view) -> std::string_view {
 }
 
 auto parse_name(std::string_view& content_view) -> std::string_view {
-  auto end_of_name = content_view.find_first_not_of(VALID_NAME_CHAR);
+  auto end_of_name = std::min(content_view.find_first_not_of(VALID_NAME_CHAR), content_view.size());
   auto name = content_view.substr(0, end_of_name);
 
   content_view.remove_prefix(end_of_name);
@@ -174,7 +175,43 @@ auto interpret_type(std::string_view type_string, TypedefMap typedefs) -> json {
   return result;
 }
 
+// Consume one of the IDL types spelled with several words, e.g. "unsigned long".
+// content_view is left untouched if it does not start with one.
+auto parse_multi_word_type(std::string_view& content_view) -> std::optional<std::string> {
+  // Longest match first.
+  static const std::vector<std::vector<std::string_view>> candidates = {
+      {"unsigned", "long", "long"},
+      {"unsigned", "long"},
+      {"unsigned", "short"},
+      {"long", "long"},
+      {"long", "double"},
+  };
+  for (const auto& words : candidates) {
+    std::string_view rest = content_view;
+    std::string type_name;
+    for (const auto word : words) {
+      consume_white_space_and_comment(rest);
+      if (!rest.starts_with(word) ||
+          (rest.size() > word.size() && VALID_NAME_CHAR.find(rest[word.size()]) != std::string_view::npos)) {
+        break;
+      }
+      rest.remove_prefix(word.size());
+      type_name += type_name.empty() ? "" : " ";
+      type_name += word;
+    }
+    if (std::ranges::count(type_name, ' ') + 1 == static_cast<std::ptrdiff_t>(words.size()) && !type_name.empty()) {
+      content_view = rest;
+      return type_name;
+    }
+  }
+  return std::nullopt;
+}
+
 auto parse_type(std::string_view& content_view) -> std::string {
+  if (auto type_name = parse_multi_word_type(content_view)) {
+    return *type_name;
+  }
+
   auto end_of_type = content_view.find_first_not_of(VALID_TYPE_CHAR);
   if (end_of_type == std::string_view::npos) {
     throw std::runtime_error("Malformed type");
@@ -199,24 +236,6 @@ auto parse_type(std::string_view& content_view) -> std::string {
     }
 
     end_of_type = tmp_end_of_type;
-  }
-
-  // Handle multi word types
-  // unsigned short
-  // unsigned long
-  // long long
-  // unsigned long long
-  // long double
-  if (content_view.starts_with("unsigned long long")) {
-    end_of_type = std::string_view("unsigned long long").size();
-  } else if (content_view.starts_with("long long")) {
-    end_of_type = std::string_view("long long").size();
-  } else if (content_view.starts_with("unsigned long")) {
-    end_of_type = std::string_view("unsigned long").size();
-  } else if (content_view.starts_with("unsigned short")) {
-    end_of_type = std::string_view("unsigned short").size();
-  } else if (content_view.starts_with("long double")) {
-    end_of_type = std::string_view("long double").size();
   }
 
   type_name += content_view.substr(0, end_of_type);
@@ -429,34 +448,47 @@ auto parse_constant(std::string_view& content_view, TypedefMap typedefs) -> json
   return result;
 }
 
-auto parse_member(std::string_view& content_view, TypedefMap typedefs) -> json {
-  json result;
+auto parse_members(std::string_view& content_view, TypedefMap typedefs) -> json {
+  const json type = interpret_type(parse_type(content_view), typedefs);
 
-  result["comments"] = json::array();
+  json members = json::array();
+  while (true) {
+    json member;
+    member["comments"] = json::array();
+    member["type"] = type;
 
-  result["type"] = interpret_type(parse_type(content_view), typedefs);
+    consume_white_space_and_comment(content_view);
+    member["name"] = parse_name(content_view);
+    consume_white_space_and_comment(content_view);
 
-  consume_white_space_and_comment(content_view);
+    if (content_view[0] == '[') {  // Array definition
+      auto end_of_array_definition = content_view.find_first_of(']') + 1;
+      member["type"] = {
+          {"name", "array"},
+          {"value_type", type},
+          {"size", std::stoi(std::string{remove_white_space(content_view.substr(1, end_of_array_definition - 2))})}};
+      content_view.remove_prefix(end_of_array_definition);
+      consume_white_space_and_comment(content_view);
+    }
+    members.push_back(std::move(member));
 
-  result["name"] = parse_name(content_view);
-
-  consume_white_space_and_comment(content_view);
-
-  if (content_view[0] == '[') {  // Array definition
-    auto end_of_array_definition = content_view.find_first_of(']') + 1;
-    result["type"]["value_type"] = result["type"];
-    result["type"]["name"] = "array";
-    result["type"]["size"] = std::stoi(std::string{remove_white_space(content_view.substr(1, end_of_array_definition - 2))});
-    content_view.remove_prefix(end_of_array_definition);
+    const char separator = content_view.empty() ? '\0' : content_view.front();
+    if (separator != ',' && separator != ';') {
+      throw std::runtime_error("Malformed member definition");
+    }
+    content_view.remove_prefix(1);
+    if (separator == ';') {
+      return members;
+    }
   }
+}
 
-  consume_white_space_and_comment(content_view);
-
-  assert(content_view[0] == ';' && "Malformed member definition!?");
-
-  content_view.remove_prefix(1);
-
-  return result;
+auto parse_member(std::string_view& content_view, TypedefMap typedefs) -> json {
+  auto members = parse_members(content_view, std::move(typedefs));
+  if (members.size() != 1) {
+    throw std::runtime_error("Expected a single member declarator");
+  }
+  return members[0];
 }
 
 auto parse_attribute(std::string_view& content_view) -> json {
@@ -560,25 +592,26 @@ auto parse_structure(std::string_view& content_view, TypedefMap typedefs) -> jso
       module_json["constants"].push_back(parse_constant(content_view, typedefs));
       annotations.clear();
     } else {
-      module_json["members"].push_back(parse_member(content_view, typedefs));
-
-      // Process annotations
-      if (annotations.contains("default")) {
-        if (module_json["members"].back()["type"].contains("value_type")) {
-          module_json["members"].back()["default"] = parse_default_list(annotations["default"][0]["value"].get<std::string>());
-        } else {
-          module_json["members"].back()["default"] = annotations["default"][0]["value"];
-        }
-      }
-      for (const auto& verbatim : annotations.value("verbatim", json::array())) {
-        if (verbatim["language"] == "comment") {
-          for (const auto& line : rosidlcpp_parser::split_string_view(verbatim["text"].get<std::string>(), "\\n")) {
-            module_json["members"].back()["comments"].push_back(line);
+      for (auto& member : parse_members(content_view, typedefs)) {
+        // Process annotations
+        if (annotations.contains("default")) {
+          if (member["type"].contains("value_type")) {
+            member["default"] = parse_default_list(annotations["default"][0]["value"].get<std::string>());
+          } else {
+            member["default"] = annotations["default"][0]["value"];
           }
         }
-      }
-      if (annotations.contains("key")) {
-        module_json["members"].back()["key"] = true;
+        for (const auto& verbatim : annotations.value("verbatim", json::array())) {
+          if (verbatim["language"] == "comment") {
+            for (const auto& line : rosidlcpp_parser::split_string_view(verbatim["text"].get<std::string>(), "\\n")) {
+              member["comments"].push_back(line);
+            }
+          }
+        }
+        if (annotations.contains("key")) {
+          member["key"] = true;
+        }
+        module_json["members"].push_back(std::move(member));
       }
       // TODO: Do something with other annotations
       annotations.clear();
@@ -740,6 +773,7 @@ auto parse_idl_file(const std::string& filename) -> json {
     std::cerr << error.what() << '\n'
               << "Remaining unparsed content: \n"
               << content_view << '\n';
+    throw;
   }
 
   return result;
