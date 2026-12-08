@@ -442,9 +442,7 @@ auto generate_zero_string(const nlohmann::json &membset, const std::string &fill
 
       } else {
         result.push_back(
-            "std::fill<typename " + msg_type_to_cpp(member["type"]) +
-            "::iterator, " + msg_type_only_to_cpp(member["type"]) +
-            ">(this->" + member["name"].get<std::string>() +
+            "std::fill(this->" + member["name"].get<std::string>() +
             ".begin(), this->" + member["name"].get<std::string>() +
             ".end(), " + member["zero_value"][0].get<std::string>() + ");");
       }
@@ -472,9 +470,7 @@ auto generate_default_string(const nlohmann::json &membset, const std::string &)
                       [first = member["default_value"].front()](const auto &value) {
                         return value == first;
                       })) {
-        result.push_back(fmt::format("std::fill<typename {}::iterator, {}>(this->{}.begin(), this->{}.end(), {});",
-                                     msg_type_to_cpp(member["type"]),
-                                     msg_type_only_to_cpp(member["type"]),
+        result.push_back(fmt::format("std::fill(this->{}.begin(), this->{}.end(), {});",
                                      member["name"].get<std::string>(),
                                      member["name"].get<std::string>(),
                                      member["default_value"][0].get<std::string>()));

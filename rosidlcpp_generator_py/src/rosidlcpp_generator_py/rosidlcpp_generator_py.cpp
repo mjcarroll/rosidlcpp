@@ -558,7 +558,7 @@ void GeneratorPython::run() {
 
     for (const auto& type_suffix : type_suffixes) {
       init_py[msg_directory].push_back(fmt::format(
-          "from {}.{}._{} import {}{}  # noqa: F401", m_arguments.package_name,
+          "from {0}.{1}._{2} import {3}{4} as {3}{4}  # noqa: F401", m_arguments.package_name,
           msg_directory, rosidlcpp_core::camel_to_snake(msg_type), msg_type,
           type_suffix));
     }
