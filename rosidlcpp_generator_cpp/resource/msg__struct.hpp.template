@@ -175,7 +175,7 @@ struct {{ message.type.name }}_
   {% else %}
   static constexpr {{ MSG_TYPE_TO_CPP(constant.type.name) }} {{ constant.name }} =
     {% if is_integer(constant.type) %}
-    {{ constant.value }}{% if is_unsigned_integer(constant.type) %}u{% endif %};
+    {{ integer_to_string(constant.value) }}{% if is_unsigned_integer(constant.type) %}u{% endif %};
     {% else if constant.type.name == "boolean" %}
       {% if constant.value %}
     1;

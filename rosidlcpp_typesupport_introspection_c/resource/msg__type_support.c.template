@@ -8,6 +8,15 @@
 {% set header_files = push_back(header_files, "rosidl_typesupport_introspection_c/message_introspection.h") %}
 {% set header_files = push_back(header_files, include_base + "__functions.h") %}
 {% set header_files = push_back(header_files, include_base + "__struct.h") %}
+{% set any_buffer_field = false %}
+{% for member in message.members %}
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+{%     set any_buffer_field = true %}
+{%   endif %}
+{% endfor %}
+{% if any_buffer_field %}
+{%   set header_files = push_back(header_files, "rosidl_buffer/c_helpers.h") %}
+{% endif %}
 {# #}
 {% set function_prefix = package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name + "__rosidl_typesupport_introspection_c" %}
 
@@ -75,6 +84,11 @@ size_t {{ function_prefix }}__size_function__{{ message.type.name }}__{{ member.
 {%     else %}
   const {{ idl_type_to_c(member.type) }} * member =
     (const {{ idl_type_to_c(member.type) }} *)(untyped_member);
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  if (member->is_rosidl_buffer) {
+    rosidl_buffer_uint8_throw_if_not_cpu((const void *)member->data);
+  }
+{%       endif %}
   return member->size;
 {%     endif %}
 }
@@ -89,6 +103,11 @@ const void * {{ function_prefix }}__get_const_function__{{ message.type.name }}_
 {%     else %}
   const {{ idl_type_to_c(member.type) }} * member =
     (const {{ idl_type_to_c(member.type) }} *)(untyped_member);
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  if (member->is_rosidl_buffer) {
+    rosidl_buffer_uint8_throw_if_not_cpu((const void *)member->data);
+  }
+{%       endif %}
   return &member->data[index];
 {%     endif %}
 }
@@ -103,6 +122,11 @@ void * {{ function_prefix }}__get_function__{{ message.type.name }}__{{ member.n
 {%     else %}
   {{ idl_type_to_c(member.type) }} * member =
     ({{ idl_type_to_c(member.type) }} *)(untyped_member);
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  if (member->is_rosidl_buffer) {
+    rosidl_buffer_uint8_throw_if_not_cpu((const void *)member->data);
+  }
+{%       endif %}
   return &member->data[index];
 {%     endif %}
 }
@@ -113,8 +137,12 @@ void {{ function_prefix }}__fetch_function__{{ message.type.name }}__{{ member.n
   const {{ basetype_to_c(member.type.value_type) }} * item =
     ((const {{ basetype_to_c(member.type.value_type) }} *)
     {{ function_prefix }}__get_const_function__{{ message.type.name }}__{{ member.name }}(untyped_member, index));
+{%     if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  uint8_t * value = (uint8_t *)(untyped_value);
+{%     else %}
   {{ basetype_to_c(member.type.value_type) }} * value =
     ({{ basetype_to_c(member.type.value_type) }} *)(untyped_value);
+{%     endif %}
   *value = *item;
 }
 
@@ -124,8 +152,12 @@ void {{ function_prefix }}__assign_function__{{ message.type.name }}__{{ member.
   {{ basetype_to_c(member.type.value_type) }} * item =
     (({{ basetype_to_c(member.type.value_type) }} *)
     {{ function_prefix }}__get_function__{{ message.type.name }}__{{ member.name }}(untyped_member, index));
+{%     if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  const uint8_t * value = (const uint8_t *)(untyped_value);
+{%     else %}
   const {{ basetype_to_c(member.type.value_type) }} * value =
     (const {{ basetype_to_c(member.type.value_type) }} *)(untyped_value);
+{%     endif %}
   *item = *value;
 }
 
@@ -135,6 +167,11 @@ bool {{ function_prefix }}__resize_function__{{ message.type.name }}__{{ member.
 {
   {{ idl_type_to_c(member.type) }} * member =
     ({{ idl_type_to_c(member.type) }} *)(untyped_member);
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  if (member->is_rosidl_buffer) {
+    rosidl_buffer_uint8_throw_if_not_cpu((const void *)member->data);
+  }
+{%       endif %}
   {{ idl_type_to_c(member.type) }}__fini(member);
   return {{ idl_type_to_c(member.type) }}__init(member, size);
 }
@@ -195,9 +232,9 @@ static rosidl_typesupport_introspection_c__MessageMember {{ function_prefix }}__
     {{ function_prefix }}__fetch_function__{{ function_suffix }},  // fetch(index, &value) function pointer
     {{ function_prefix }}__assign_function__{{ function_suffix }},  // assign(index, value) function pointer
 {%     if member.type.name == "sequence" %}
-    {{ function_prefix }}__resize_function__{{ function_suffix }}  // resize(index) function pointer
+    {{ function_prefix }}__resize_function__{{ function_suffix }},  // resize(index) function pointer
 {%     else %}
-    NULL  // resize(index) function pointer
+    NULL,  // resize(index) function pointer
 {%     endif %}
 {%   else %}
     NULL,  // size() function pointer
@@ -205,7 +242,12 @@ static rosidl_typesupport_introspection_c__MessageMember {{ function_prefix }}__
     NULL,  // get(index) function pointer
     NULL,  // fetch(index, &value) function pointer
     NULL,  // assign(index, value) function pointer
-    NULL  // resize(index) function pointer
+    NULL,  // resize(index) function pointer
+{%   endif %}
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+    true  // is_rosidl_buffer
+{%   else %}
+    false  // is_rosidl_buffer
 {%   endif %}
 {%   if loop.index < length(message.members) - 1 %}
   },

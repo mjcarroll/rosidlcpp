@@ -61,6 +61,9 @@ size_t max_serialized_size_key_{{ package_name + "__" + join(split_string(interf
   size_t current_alignment);
 
 ROSIDL_TYPESUPPORT_FASTRTPS_C_PUBLIC_{{ package_name }}
+bool has_buffer_fields_{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }}();
+
+ROSIDL_TYPESUPPORT_FASTRTPS_C_PUBLIC_{{ package_name }}
 const rosidl_message_type_support_t *
 ROSIDL_TYPESUPPORT_INTERFACE__MESSAGE_SYMBOL_NAME(rosidl_typesupport_fastrtps_c, {{ package_name + ", " + join(split_string(interface_path.filedir, "/"), ", ") }}, {{ message.type.name }})();
 

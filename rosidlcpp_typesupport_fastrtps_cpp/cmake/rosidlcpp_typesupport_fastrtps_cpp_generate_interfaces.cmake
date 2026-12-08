@@ -116,8 +116,11 @@ configure_file(
 set(_target_suffix "__rosidl_typesupport_fastrtps_cpp")
 
 # Create a library that builds the generated files
-add_library(${rosidl_generate_interfaces_TARGET}${_target_suffix}
+add_library(${rosidl_generate_interfaces_TARGET}${_target_suffix} ${rosidl_typesupport_fastrtps_cpp_LIBRARY_TYPE}
   ${_generated_files})
+target_link_libraries(${rosidl_generate_interfaces_TARGET}${_target_suffix} PRIVATE
+  ${rosidl_generate_interfaces_TARGET}__rosidl_typesupport_fastrtps_c)
+
 target_precompile_headers(${rosidl_generate_interfaces_TARGET}${_target_suffix}
   PRIVATE
     # msg__type_support.cpp.em

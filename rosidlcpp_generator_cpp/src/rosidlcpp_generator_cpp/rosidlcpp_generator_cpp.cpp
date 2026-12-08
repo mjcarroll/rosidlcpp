@@ -115,6 +115,11 @@ auto default_value_from_type(const nlohmann::json &type) -> nlohmann::json {
   return 0;  // Default for other types (integers)
 }
 
+// Inja prints unsigned values above the int64 range as negative numbers.
+auto integer_to_string(const nlohmann::json &value) -> std::string {
+  return value.is_string() ? value.get<std::string>() : value.dump();
+}
+
 auto primitive_value_to_cpp(const nlohmann::json &type, const nlohmann::json &value) -> std::string {
   auto type_name = type["name"].get<std::string>();
   if (type_name == "string") {
@@ -123,8 +128,10 @@ auto primitive_value_to_cpp(const nlohmann::json &type, const nlohmann::json &va
     return "u\"" + rosidlcpp_core::escape_string(value.get<std::string>()) + "\"";
   } else if (type_name == "boolean") {
     return value.get<bool>() ? "true" : "false";
-  } else if (type_name == "short" || type_name == "unsigned short" || type_name == "char" ||
-             type_name == "wchar" || type_name == "octet" || type_name == "int8" ||
+  } else if (type_name == "char" || type_name == "octet") {
+    return fmt::format("static_cast<unsigned char>({})", value.is_string() ? value.get<std::string>() : std::to_string(value.get<int>()));
+  } else if (type_name == "short" || type_name == "unsigned short" ||
+             type_name == "wchar" || type_name == "int8" ||
              type_name == "uint8" || type_name == "int16" || type_name == "uint16") {
     return value.is_string() ? value.get<std::string>()
                              : std::to_string(value.get<int>());
@@ -341,7 +348,8 @@ auto msg_type_to_cpp(const nlohmann::json &type) -> std::string {
   if (rosidlcpp_core::is_nestedtype(type)) {
     if (rosidlcpp_core::is_sequence(type) &&
         !rosidlcpp_core::is_bounded(type)) {  // Unbounded sequence
-      return "std::vector<" + cpp_type +
+      const std::string container = type["value_type"]["name"] == "uint8" ? "rosidl::Buffer<" : "std::vector<";
+      return container + cpp_type +
              ", typename std::allocator_traits<ContainerAllocator>::template "
              "rebind_alloc<" +
              cpp_type + ">>";
@@ -547,6 +555,7 @@ GeneratorCpp::GeneratorCpp(rosidlcpp_core::GeneratorArguments generator_argument
 
   GENERATOR_BASE_REGISTER_FUNCTION("get_includes", 2, get_includes);
   GENERATOR_BASE_REGISTER_FUNCTION("msg_type_to_cpp", 1, msg_type_to_cpp);
+  GENERATOR_BASE_REGISTER_FUNCTION("integer_to_string", 1, integer_to_string);
   GENERATOR_BASE_REGISTER_FUNCTION("create_init_alloc_and_member_lists", 1, create_init_alloc_and_member_lists);
 
   GENERATOR_BASE_REGISTER_FUNCTION("generate_zero_string", 2, generate_zero_string);

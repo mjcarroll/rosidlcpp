@@ -97,6 +97,37 @@ auto get_includes(const nlohmann::json& message) -> nlohmann::json {
   return includes_json;
 }
 
+// Only unbounded uint8 sequences can be backed by a rosidl::Buffer.
+auto is_buffer(const nlohmann::json& type) -> bool {
+  return type["name"] == "sequence" && !type.contains("maximum_size") && type["value_type"]["name"] == "uint8";
+}
+
+auto has_direct_buffer_fields(const nlohmann::json& message) -> bool {
+  return std::ranges::any_of(message["members"], [](const auto& member) { return is_buffer(member["type"]); });
+}
+
+// A message has buffer fields if it has one itself or any nested message does.
+auto has_buffer_fields_expression(const nlohmann::json& message) -> std::string {
+  if (has_direct_buffer_fields(message)) {
+    return "true";
+  }
+  std::vector<std::string> checks;
+  for (const auto& member : message["members"]) {
+    auto type = member["type"];
+    if (rosidlcpp_core::is_nestedtype(type)) {
+      type = type["value_type"];
+    }
+    if (!rosidlcpp_core::is_namespaced(type)) {
+      continue;
+    }
+    auto check = fmt::format("has_buffer_fields_{}__{}()", fmt::join(type["namespaces"], "__"), type["name"]);
+    if (std::ranges::find(checks, check) == checks.end()) {
+      checks.push_back(std::move(check));
+    }
+  }
+  return checks.empty() ? "false" : fmt::format("{}", fmt::join(checks, " ||\n    "));
+}
+
 auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::string& suffix) -> std::vector<std::string> {
   std::vector<std::string> strlist;
   strlist.emplace_back("// Field name: " + member["name"].get<std::string>());
@@ -107,7 +138,39 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
     type = type["value_type"];
   }
 
-  if (rosidlcpp_core::is_nestedtype(member["type"])) {
+  const std::string nested_extra_args = suffix == "_with_endpoint" ? ", endpoint_info, serialization_context" : "";
+  const auto name = member["name"].get<std::string>();
+  if (suffix == "_with_endpoint" && is_buffer(member["type"])) {
+    strlist.emplace_back("  rosidl_typesupport_fastrtps_cpp::serialize_buffer_or_c_sequence_with_endpoint(");
+    strlist.emplace_back("    cdr, ros_message->" + name + ", endpoint_info, serialization_context);");
+    strlist.emplace_back("}");
+    return strlist;
+  }
+
+  if (suffix.empty() && is_buffer(member["type"])) {
+    strlist.emplace_back("  // Regular path CPU fallback for rosidl_buffer-backed uint8[]");
+    strlist.emplace_back("  if (ros_message->" + name + ".is_rosidl_buffer) {");
+    strlist.emplace_back("    auto * buffer = reinterpret_cast<const rosidl::Buffer<uint8_t> *>(ros_message->" + name + ".data);");
+    strlist.emplace_back("    if (buffer == nullptr) {");
+    strlist.emplace_back("      fprintf(stderr, \"null rosidl_buffer pointer for field '" + name + "'\\n\");");
+    strlist.emplace_back("      return false;");
+    strlist.emplace_back("    }");
+    strlist.emplace_back("    if (buffer->get_backend_type() == \"cpu\") {");
+    strlist.emplace_back("      cdr << static_cast<uint32_t>(buffer->size());");
+    strlist.emplace_back("      if (buffer->size() > 0) {");
+    strlist.emplace_back("        cdr.serialize_array(buffer->data(), buffer->size());");
+    strlist.emplace_back("      }");
+    strlist.emplace_back("    } else {");
+    strlist.emplace_back("      const std::vector<uint8_t> vec = buffer->to_vector();");
+    strlist.emplace_back("      cdr << vec;");
+    strlist.emplace_back("    }");
+    strlist.emplace_back("  } else {");
+    strlist.emplace_back("    size_t size = ros_message->" + name + ".size;");
+    strlist.emplace_back("    auto array_ptr = ros_message->" + name + ".data;");
+    strlist.emplace_back("    cdr << static_cast<uint32_t>(size);");
+    strlist.emplace_back("    cdr.serialize_array(array_ptr, size);");
+    strlist.emplace_back("  }");
+  } else if (rosidlcpp_core::is_nestedtype(member["type"])) {
     if (rosidlcpp_core::is_array(member["type"])) {
       strlist.emplace_back(fmt::format("  size_t size = {};", member["type"]["size"].get<size_t>()));
       strlist.emplace_back("  auto array_ptr = ros_message->" + member["name"].get<std::string>() + ";");
@@ -151,14 +214,14 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
     } else if (rosidlcpp_core::is_primitive(type) && type["name"] == "wchar") {
       strlist.emplace_back("  for (size_t i = 0; i < size; ++i) {");
       strlist.emplace_back("    cdr_serialize" + suffix + "_" + fmt::format("{}__{}(", fmt::join(type["namespaces"], "__"), type["name"]));
-      strlist.emplace_back("      &array_ptr[i], cdr);");
+      strlist.emplace_back("      &array_ptr[i], cdr" + nested_extra_args + ");");
       strlist.emplace_back("  }");
     } else if (rosidlcpp_core::is_primitive(type)) {
       strlist.emplace_back("  cdr.serialize_array(array_ptr, size);");
     } else {
       strlist.emplace_back("  for (size_t i = 0; i < size; ++i) {");
       strlist.emplace_back("    cdr_serialize" + suffix + "_" + fmt::format("{}__{}(", fmt::join(type["namespaces"], "__"), type["name"]));
-      strlist.emplace_back("      &array_ptr[i], cdr);");
+      strlist.emplace_back("      &array_ptr[i], cdr" + nested_extra_args + ");");
       strlist.emplace_back("  }");
     }
   } else if (type["name"] == "string") {
@@ -182,7 +245,7 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
     strlist.emplace_back("  cdr << ros_message->" + member["name"].get<std::string>() + ";");
   } else {
     strlist.emplace_back("  cdr_serialize" + suffix + "_" + fmt::format("{}__{}(", fmt::join(type["namespaces"], "__"), type["name"]));
-    strlist.emplace_back("    &ros_message->" + member["name"].get<std::string>() + ", cdr);");
+    strlist.emplace_back("    &ros_message->" + member["name"].get<std::string>() + ", cdr" + nested_extra_args + ");");
   }
   strlist.emplace_back("}");
 
@@ -191,6 +254,27 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
 auto generate_member_for_get_serialized_size(const nlohmann::json& member, const std::string& suffix) -> std::vector<std::string> {
   std::vector<std::string> strlist;
   strlist.emplace_back("// Field name: " + member["name"].get<std::string>());
+
+  if (suffix.empty() && is_buffer(member["type"])) {
+    const auto name = member["name"].get<std::string>();
+    strlist.emplace_back("{");
+    strlist.emplace_back("  if (ros_message->" + name + ".is_rosidl_buffer) {");
+    strlist.emplace_back("    auto * buffer = reinterpret_cast<const rosidl::Buffer<uint8_t> *>(ros_message->" + name + ".data);");
+    strlist.emplace_back("    if (buffer != nullptr) {");
+    strlist.emplace_back("      current_alignment +=");
+    strlist.emplace_back("        rosidl_typesupport_fastrtps_cpp::get_buffer_serialized_size(");
+    strlist.emplace_back("        *buffer, current_alignment);");
+    strlist.emplace_back("    }");
+    strlist.emplace_back("  } else {");
+    strlist.emplace_back("    size_t array_size = ros_message->" + name + ".size;");
+    strlist.emplace_back("    current_alignment += padding +");
+    strlist.emplace_back("      eprosima::fastcdr::Cdr::alignment(current_alignment, padding);");
+    strlist.emplace_back("    current_alignment += array_size * sizeof(uint8_t) +");
+    strlist.emplace_back("      eprosima::fastcdr::Cdr::alignment(current_alignment, sizeof(uint8_t));");
+    strlist.emplace_back("  }");
+    strlist.emplace_back("}");
+    return strlist;
+  }
 
   if (rosidlcpp_core::is_nestedtype(member["type"])) {
     strlist.emplace_back("{");
@@ -346,6 +430,8 @@ GeneratorTypesupportFastrtpsC::GeneratorTypesupportFastrtpsC(rosidlcpp_core::Gen
   set_output_path(m_arguments.output_dir + "/");
 
   GENERATOR_BASE_REGISTER_FUNCTION("get_includes", 1, get_includes);
+  GENERATOR_BASE_REGISTER_FUNCTION("has_direct_buffer_fields", 1, has_direct_buffer_fields);
+  GENERATOR_BASE_REGISTER_FUNCTION("has_buffer_fields_expression", 1, has_buffer_fields_expression);
   GENERATOR_BASE_REGISTER_FUNCTION("generate_member_for_cdr_serialize", 2, generate_member_for_cdr_serialize);
   GENERATOR_BASE_REGISTER_FUNCTION("generate_member_for_get_serialized_size", 2, generate_member_for_get_serialized_size);
   GENERATOR_BASE_REGISTER_FUNCTION("generate_member_for_max_serialized_size", 2, generate_member_for_max_serialized_size);

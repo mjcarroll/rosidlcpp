@@ -8,6 +8,15 @@
 {% set header_files = push_back(header_files, "rosidl_typesupport_introspection_cpp/message_introspection.hpp") %}
 {% set header_files = push_back(header_files, "rosidl_typesupport_introspection_cpp/message_type_support_decl.hpp") %}
 {% set header_files = push_back(header_files, "rosidl_typesupport_introspection_cpp/visibility_control.h") %}
+{% set any_buffer_field = false %}
+{% for member in message.members %}
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+{%     set any_buffer_field = true %}
+{%   endif %}
+{% endfor %}
+{% if any_buffer_field %}
+{%   set header_files = push_back(header_files, "rosidl_buffer/buffer.hpp") %}
+{% endif %}
 {# #}
 {% set function_prefix = package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name + "__rosidl_typesupport_introspection_c" %}
 
@@ -51,13 +60,18 @@ void {{ message.type.name }}_fini_function(void * message_memory)
 {%     else if is_namespaced(member.type.value_type) %}
 {%       set type_ = join(member.type.value_type.namespaces, "::") + "::" + member.type.value_type.name %}
 {%     endif %}
+{%     if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+{%       set sequence_type = "rosidl::Buffer<uint8_t>" %}
+{%     else %}
+{%       set sequence_type = "std::vector<" + type_ + ">" %}
+{%     endif %}
 size_t size_function__{{ message.type.name }}__{{ member.name }}(const void * untyped_member)
 {
 {%     if member.type.name == "array" %}
   (void)untyped_member;
   return {{ member.type.size }};
 {%     else %}
-  const auto * member = reinterpret_cast<const std::vector<{{ type_ }}> *>(untyped_member);
+  const auto * member = reinterpret_cast<const {{ sequence_type }} *>(untyped_member);
   return member->size();
 {%     endif %}
 }
@@ -70,7 +84,10 @@ const void * get_const_function__{{ message.type.name }}__{{ member.name }}(cons
     *reinterpret_cast<const std::array<{{ type_ }}, {{ member.type.size }}> *>(untyped_member);
 {%       else %}
   const auto & member =
-    *reinterpret_cast<const std::vector<{{ type_ }}> *>(untyped_member);
+    *reinterpret_cast<const {{ sequence_type }} *>(untyped_member);
+{%       endif %}
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  member.throw_if_not_cpu_backend();
 {%       endif %}
   return &member[index];
 }
@@ -82,7 +99,10 @@ void * get_function__{{ message.type.name }}__{{ member.name }}(void * untyped_m
     *reinterpret_cast<std::array<{{ type_ }}, {{ member.type.size }}> *>(untyped_member);
 {%       else %}
   auto & member =
-    *reinterpret_cast<std::vector<{{ type_ }}> *>(untyped_member);
+    *reinterpret_cast<{{ sequence_type }} *>(untyped_member);
+{%       endif %}
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  member.throw_if_not_cpu_backend();
 {%       endif %}
   return &member[index];
 }
@@ -108,7 +128,7 @@ void assign_function__{{ message.type.name }}__{{ member.name }}(
 void fetch_function__{{ message.type.name }}__{{ member.name }}(
   const void * untyped_member, size_t index, void * untyped_value)
 {
-  const auto & member = *reinterpret_cast<const std::vector<{{ type_ }}> *>(untyped_member);
+  const auto & member = *reinterpret_cast<const {{ sequence_type }} *>(untyped_member);
   auto & value = *reinterpret_cast<{{ type_ }} *>(untyped_value);
   value = member[index];
 }
@@ -116,7 +136,7 @@ void fetch_function__{{ message.type.name }}__{{ member.name }}(
 void assign_function__{{ message.type.name }}__{{ member.name }}(
   void * untyped_member, size_t index, const void * untyped_value)
 {
-  auto & member = *reinterpret_cast<std::vector<{{ type_ }}> *>(untyped_member);
+  auto & member = *reinterpret_cast<{{ sequence_type }} *>(untyped_member);
   const auto & value = *reinterpret_cast<const {{ type_ }} *>(untyped_value);
   member[index] = value;
 }
@@ -126,7 +146,10 @@ void assign_function__{{ message.type.name }}__{{ member.name }}(
 void resize_function__{{ message.type.name }}__{{ member.name }}(void * untyped_member, size_t size)
 {
   auto * member =
-    reinterpret_cast<std::vector<{{ type_ }}> *>(untyped_member);
+    reinterpret_cast<{{ sequence_type }} *>(untyped_member);
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+  member->throw_if_not_cpu_backend();
+{%       endif %}
   member->resize(size);
 }
 
@@ -205,7 +228,11 @@ static const ::rosidl_typesupport_introspection_cpp::MessageMember {{ message.ty
     nullptr,  // assign(index, value) function pointer
     nullptr,  // resize(index) function pointer
 {%   endif %}
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+    true  // is_rosidl_buffer
+{%   else %}
     false  // is_rosidl_buffer
+{%   endif %}
   }{% if not loop.is_last %},
 {% else %}
 

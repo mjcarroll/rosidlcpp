@@ -35,6 +35,11 @@
 
   <member_of_group>rosidl_generator_packages</member_of_group>
 
+  <exec_depend>rosidl_buffer</exec_depend>
+
+  <build_export_depend>rosidl_buffer</build_export_depend>
+
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

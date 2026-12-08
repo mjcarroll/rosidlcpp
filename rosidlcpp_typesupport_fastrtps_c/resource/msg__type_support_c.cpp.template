@@ -5,6 +5,9 @@
 {% set header_files = push_back(header_files, include_base + "__struct.h") %}
 {% set header_files = push_back(header_files, include_base + "__functions.h") %}
 {% set header_files = push_back(header_files, "fastcdr/Cdr.h") %}
+{% if has_direct_buffer_fields(message) %}
+{%   set header_files = push_back(header_files, "rosidl_typesupport_fastrtps_cpp/buffer_serialization.hpp") %}
+{% endif %}
 {# #}
 {% set function_prefix = package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name + "__rosidl_typesupport_introspection_c" %}
 {# #}
@@ -129,6 +132,29 @@ ROSIDL_TYPESUPPORT_FASTRTPS_C_IMPORT_{{ package_name }}
 {%   endif %}
 const rosidl_message_type_support_t *
   ROSIDL_TYPESUPPORT_INTERFACE__MESSAGE_SYMBOL_NAME(rosidl_typesupport_fastrtps_c, {{ join(key.namespaces, ", ") + ", " + key.name }})();
+
+{%   if key.namespaces.0 != package_name %}
+ROSIDL_TYPESUPPORT_FASTRTPS_C_IMPORT_{{ package_name }}
+{%   endif %}
+bool cdr_serialize_with_endpoint_{{ join(key.namespaces, "__") + "__" + key.name }}(
+  const {{ join(key.namespaces, "__") + "__" + key.name }} * ros_message,
+  eprosima::fastcdr::Cdr & cdr,
+  const rmw_topic_endpoint_info_t & endpoint_info,
+  const rosidl_typesupport_fastrtps_cpp::BufferSerializationContext & serialization_context);
+
+{%   if key.namespaces.0 != package_name %}
+ROSIDL_TYPESUPPORT_FASTRTPS_C_IMPORT_{{ package_name }}
+{%   endif %}
+bool cdr_deserialize_with_endpoint_{{ join(key.namespaces, "__") + "__" + key.name }}(
+  eprosima::fastcdr::Cdr & cdr,
+  {{ join(key.namespaces, "__") + "__" + key.name }} * ros_message,
+  const rmw_topic_endpoint_info_t & endpoint_info,
+  const rosidl_typesupport_fastrtps_cpp::BufferSerializationContext & serialization_context);
+
+{%   if key.namespaces.0 != package_name %}
+ROSIDL_TYPESUPPORT_FASTRTPS_C_IMPORT_{{ package_name }}
+{%   endif %}
+bool has_buffer_fields_{{ join(key.namespaces, "__") + "__" + key.name }}();
 {%     endif %}
 {%   endif %}
 {% endfor %}
@@ -163,7 +189,30 @@ bool cdr_deserialize_{{ package_name + "__" + join(split_string(interface_path.f
 {%   if is_nestedtype(type_) %}
 {%     set type_ = type_.value_type %}
 {%   endif %}
-{%   if is_nestedtype(member.type) %}
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+    // Regular path CPU fallback for rosidl_buffer-backed uint8[]
+    if (ros_message->{{ member.name }}.is_rosidl_buffer) {
+      auto * old_buffer = reinterpret_cast<rosidl::Buffer<uint8_t> *>(ros_message->{{ member.name }}.data);
+      delete old_buffer;
+      ros_message->{{ member.name }}.data = nullptr;
+      ros_message->{{ member.name }}.size = 0;
+      ros_message->{{ member.name }}.capacity = 0;
+      ros_message->{{ member.name }}.is_rosidl_buffer = false;
+    }
+    uint32_t seq_size = 0u;
+    cdr >> seq_size;
+    if (ros_message->{{ member.name }}.data) {
+      rosidl_runtime_c__uint8__Sequence__fini(&ros_message->{{ member.name }});
+    }
+    if (!rosidl_runtime_c__uint8__Sequence__init(&ros_message->{{ member.name }}, seq_size)) {
+      fprintf(stderr, "failed to create array for field '{{ member.name }}'");
+      return false;
+    }
+    if (seq_size > 0) {
+      cdr.deserialize_array(ros_message->{{ member.name }}.data, seq_size);
+    }
+    ros_message->{{ member.name }}.is_rosidl_buffer = false;
+{%   else if is_nestedtype(member.type) %}
 {%     if member.type.name == "array" %}
     size_t size = {{ member.type.size }};
     auto array_ptr = ros_message->{{ member.name }};
@@ -211,9 +260,7 @@ bool cdr_deserialize_{{ package_name + "__" + join(split_string(interface_path.f
       if (!ros_i.data) {
         rosidl_runtime_c__String__init(&ros_i);
       }
-      bool succeeded = rosidl_runtime_c__String__assign(
-        &ros_i,
-        tmp.c_str());
+      bool succeeded = rosidl_runtime_c__String__assign(&ros_i, tmp.c_str());
       if (!succeeded) {
         fprintf(stderr, "failed to assign string into field '{{ member.name }}'\n");
         return false;
@@ -538,6 +585,217 @@ static size_t _{{ message.type.name }}__max_serialized_size(char & bounds_info)
 }
 
 
+ROSIDL_TYPESUPPORT_FASTRTPS_C_PUBLIC_{{ package_name }}
+bool cdr_serialize_with_endpoint_{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }}(
+  const {{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }} * ros_message,
+  eprosima::fastcdr::Cdr & cdr,
+  const rmw_topic_endpoint_info_t & endpoint_info,
+  const rosidl_typesupport_fastrtps_cpp::BufferSerializationContext & serialization_context)
+{
+  (void)ros_message;
+  (void)endpoint_info;
+  (void)serialization_context;
+{% for member in message.members %}
+{%   for line in generate_member_for_cdr_serialize(member, "_with_endpoint") %}
+  {{ line }}
+{%   endfor %}
+
+{% endfor %}
+  return true;
+}
+
+ROSIDL_TYPESUPPORT_FASTRTPS_C_PUBLIC_{{ package_name }}
+bool cdr_deserialize_with_endpoint_{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }}(
+  eprosima::fastcdr::Cdr & cdr,
+  {{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }} * ros_message,
+  const rmw_topic_endpoint_info_t & endpoint_info,
+  const rosidl_typesupport_fastrtps_cpp::BufferSerializationContext & serialization_context)
+{
+  (void)ros_message;
+  (void)endpoint_info;
+  (void)serialization_context;
+{% for member in message.members %}
+  // Field name: {{ member.name }}
+  {
+{% set type_ = member.type %}
+{%   if is_nestedtype(type_) %}
+{%     set type_ = type_.value_type %}
+{%   endif %}
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+    if (!rosidl_typesupport_fastrtps_cpp::deserialize_buffer_or_c_sequence_with_endpoint(
+        cdr, ros_message->{{ member.name }}, endpoint_info, serialization_context))
+    {
+      fprintf(stderr, "Failed to deserialize buffer field '{{ member.name }}'\n");
+      return false;
+    }
+{%   else if is_nestedtype(member.type) %}
+{%     if member.type.name == "array" %}
+    size_t size = {{ member.type.size }};
+    auto array_ptr = ros_message->{{ member.name }};
+{%     else %}
+{%       if member.type.value_type.name == "string" %}
+{%         set array_init = "rosidl_runtime_c__String__Sequence__init" %}
+{%         set array_fini = "rosidl_runtime_c__String__Sequence__fini" %}
+{%       else if member.type.value_type.name == "wstring" %}
+{%         set array_init = "rosidl_runtime_c__U16String__Sequence__init" %}
+{%         set array_fini = "rosidl_runtime_c__U16String__Sequence__fini" %}
+{%       else if is_primitive(member.type.value_type) %}
+{%         set array_init = "rosidl_runtime_c__" + member.type.value_type.name + "__Sequence__init" %}
+{%         set array_fini = "rosidl_runtime_c__" + member.type.value_type.name + "__Sequence__fini" %}
+{%       else %}
+{%         set array_init = join(type_.namespaces, "__") + "__" + type_.name + "__Sequence__init" %}
+{%         set array_fini = join(type_.namespaces, "__") + "__" + type_.name + "__Sequence__fini" %}
+{%       endif %}
+    uint32_t cdrSize;
+    cdr >> cdrSize;
+    size_t size = static_cast<size_t>(cdrSize);
+
+    // Check there are at least 'size' remaining bytes in the CDR stream before resizing
+    auto old_state = cdr.get_state();
+    bool correct_size = cdr.jump(size);
+    cdr.set_state(old_state);
+    if (!correct_size) {
+      fprintf(stderr, "sequence size exceeds remaining buffer\n");
+      return false;
+    }
+
+    if (ros_message->{{ member.name }}.data) {
+      {{ array_fini }}(&ros_message->{{ member.name }});
+    }
+    if (!{{ array_init }}(&ros_message->{{ member.name }}, size)) {
+      fprintf(stderr, "failed to create array for field '{{ member.name }}'");
+      return false;
+    }
+    auto array_ptr = ros_message->{{ member.name }}.data;
+{%     endif %}
+{%     if member.type.value_type.name == "string" %}
+    for (size_t i = 0; i < size; ++i) {
+      std::string tmp;
+      cdr >> tmp;
+      auto & ros_i = array_ptr[i];
+      if (!ros_i.data) {
+        rosidl_runtime_c__String__init(&ros_i);
+      }
+      bool succeeded = rosidl_runtime_c__String__assign(&ros_i, tmp.c_str());
+      if (!succeeded) {
+        fprintf(stderr, "failed to assign string into field '{{ member.name }}'\n");
+        return false;
+      }
+    }
+{%     else if member.type.value_type.name == "wstring" %}
+    std::wstring wstr;
+    for (size_t i = 0; i < size; ++i) {
+      auto & ros_i = array_ptr[i];
+      if (!ros_i.data) {
+        rosidl_runtime_c__U16String__init(&ros_i);
+      }
+      bool succeeded = rosidl_typesupport_fastrtps_c::cdr_deserialize(cdr, ros_i);
+      if (!succeeded) {
+        fprintf(stderr, "failed to create wstring from u16string\n");
+        rosidl_runtime_c__U16String__fini(&ros_i);
+        return false;
+      }
+    }
+{%     else if member.type.value_type.name == "boolean" %}
+    for (size_t i = 0; i < size; ++i) {
+      uint8_t tmp;
+      cdr >> tmp;
+      array_ptr[i] = tmp ? true : false;
+    }
+{%     else if member.type.value_type.name == "wchar" %}
+    for (size_t i = 0; i < size; ++i) {
+      wchar_t tmp;
+      cdr >> tmp;
+      array_ptr[i] = static_cast<char16_t>(tmp);
+    }
+{%     else if is_primitive(member.type.value_type) %}
+    cdr.deserialize_array(array_ptr, size);
+{%     else %}
+    for (size_t i = 0; i < size; ++i) {
+      cdr_deserialize_with_endpoint_{{ join(member.type.value_type.namespaces, "__") + "__" + member.type.value_type.name }}(cdr, &array_ptr[i], endpoint_info, serialization_context);
+    }
+{%     endif %}
+{%    else if member.type.name == "string" %}
+    std::string tmp;
+    cdr >> tmp;
+    if (!ros_message->{{ member.name }}.data) {
+      rosidl_runtime_c__String__init(&ros_message->{{ member.name }});
+    }
+    bool succeeded = rosidl_runtime_c__String__assign(
+      &ros_message->{{ member.name }},
+      tmp.c_str());
+    if (!succeeded) {
+      fprintf(stderr, "failed to assign string into field '{{ member.name }}'\n");
+      return false;
+    }
+{%    else if member.type.name == "wstring" %}
+    if (!ros_message->{{ member.name }}.data) {
+      rosidl_runtime_c__U16String__init(&ros_message->{{ member.name }});
+    }
+    bool succeeded = rosidl_typesupport_fastrtps_c::cdr_deserialize(cdr, ros_message->{{ member.name }});
+    if (!succeeded) {
+      fprintf(stderr, "failed to create wstring from u16string\n");
+      rosidl_runtime_c__U16String__fini(&ros_message->{{ member.name }});
+      return false;
+    }
+{%  else if member.type.name == "boolean" %}
+    uint8_t tmp;
+    cdr >> tmp;
+    ros_message->{{ member.name }} = tmp ? true : false;
+{%  else if member.type.name == "wchar" %}
+    wchar_t tmp;
+    cdr >> tmp;
+    ros_message->{{ member.name }} = static_cast<char16_t>(tmp);
+{%   else if is_primitive(member.type) %}
+    cdr >> ros_message->{{ member.name }};
+{%   else %}
+    cdr_deserialize_with_endpoint_{{ join(member.type.namespaces, "__") + "__" + member.type.name }}(cdr, &ros_message->{{ member.name }}, endpoint_info, serialization_context);
+{%   endif %}
+  }
+
+{% endfor %}
+  return true;
+}  // NOLINT(readability/fn_size)
+
+static bool _{{ message.type.name }}__cdr_serialize_with_endpoint(
+  const void * untyped_ros_message,
+  eprosima::fastcdr::Cdr & cdr,
+  const rmw_topic_endpoint_info_t & endpoint_info,
+  const rosidl_typesupport_fastrtps_cpp::BufferSerializationContext & serialization_context)
+{
+  if (!untyped_ros_message) {
+    fprintf(stderr, "ros message handle is null\n");
+    return false;
+  }
+  const {{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }} * ros_message =
+    static_cast<const {{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }} *>(untyped_ros_message);
+  return cdr_serialize_with_endpoint_{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }}(
+    ros_message, cdr, endpoint_info, serialization_context);
+}
+
+static bool _{{ message.type.name }}__cdr_deserialize_with_endpoint(
+  eprosima::fastcdr::Cdr & cdr,
+  void * untyped_ros_message,
+  const rmw_topic_endpoint_info_t & endpoint_info,
+  const rosidl_typesupport_fastrtps_cpp::BufferSerializationContext & serialization_context)
+{
+  if (!untyped_ros_message) {
+    fprintf(stderr, "ros message handle is null\n");
+    return false;
+  }
+  {{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }} * ros_message =
+    static_cast<{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }} *>(untyped_ros_message);
+  return cdr_deserialize_with_endpoint_{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }}(
+    cdr, ros_message, endpoint_info, serialization_context);
+}
+
+ROSIDL_TYPESUPPORT_FASTRTPS_C_PUBLIC_{{ package_name }}
+bool has_buffer_fields_{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }}()
+{
+  return
+    {{ has_buffer_fields_expression(message) }};
+}
+
 static message_type_support_callbacks_t __callbacks_{{ message.type.name }} = {
   "{{ package_name + "::" + join(split_string(interface_path.filedir, "/"), "::") }}",
   "{{ message.type.name }}",
@@ -550,9 +808,9 @@ static message_type_support_callbacks_t __callbacks_{{ message.type.name }} = {
 {% else %}
   nullptr,
 {% endif %}
-  false,
-  nullptr,
-  nullptr
+  has_buffer_fields_{{ package_name + "__" + join(split_string(interface_path.filedir, "/"), "__") + "__" + message.type.name }}(),
+  _{{ message.type.name }}__cdr_serialize_with_endpoint,
+  _{{ message.type.name }}__cdr_deserialize_with_endpoint
 };
 
 static rosidl_message_type_support_t _{{ message.type.name }}__type_support = {
