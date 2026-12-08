@@ -20,11 +20,13 @@ Source the ROS installation first, then run:
     parity.py --rosidlcpp <rosidlcpp install dir> --work <scratch dir>
 
 Each fixture package is built twice, once with the stock generators and once
-with rosidlcpp.  Generated files are compared ignoring comments and whitespace.
+with rosidlcpp.  Python files are compared as syntax trees, other files
+ignoring comments and whitespace outside string literals.
 Exits non-zero if a build fails or any file differs.
 """
 
 import argparse
+import ast
 import collections
 import difflib
 import os
@@ -132,14 +134,19 @@ def build(package, build_dir, rosidlcpp, jobs):
 
 def normalize(path, build_dir):
     """Return the significant lines of a generated file."""
-    text = path.read_text(errors='replace').replace(str(build_dir), '<build>')
+    text = path.read_text(encoding='utf-8-sig', errors='replace')
+    text = text.replace(str(build_dir), '<build>')
+    if path.suffix == '.py':
+        # Indentation matters in Python, so compare syntax trees.
+        return ast.dump(ast.parse(text), indent=1).splitlines()
     if path.suffix in ('.h', '.hpp', '.c', '.cpp'):
         # Skip over string literals so that "//" inside one survives.
         text = re.sub(r'("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/',
                       lambda m: m.group(1) or ' ', text, flags=re.S)
-    elif path.suffix == '.py':
-        text = re.sub(r'(?m)\s*#.*$', '', text)
-    return [line for line in (re.sub(r'\s+', '', x) for x in text.splitlines()) if line]
+    # Drop whitespace everywhere except inside string literals.
+    lines = (re.sub(r'("(?:\\.|[^"\\])*")|\s+', lambda m: m.group(1) or '', x)
+             for x in text.splitlines())
+    return [line for line in lines if line]
 
 
 def generated(build_dir):

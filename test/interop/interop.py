@@ -103,6 +103,7 @@ def main():
 
     env = prefix_env(os.environ, installed)
     env['RMW_IMPLEMENTATION'] = 'rmw_fastrtps_cpp'
+    env['ROS_PYTHON_CHECK_FIELDS'] = '1'
     env['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
     env['ROS_DOMAIN_ID'] = str(os.getpid() % 100)
     build = work / 'build' / 'checker'
