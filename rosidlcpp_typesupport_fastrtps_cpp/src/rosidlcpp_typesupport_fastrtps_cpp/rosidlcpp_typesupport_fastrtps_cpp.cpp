@@ -128,6 +128,13 @@ auto has_direct_buffer_fields(const nlohmann::json& message) -> bool {
   return std::ranges::any_of(message["members"], [](const auto& member) { return is_buffer(member["type"]); });
 }
 
+// Fast CDR cannot serialize containers of these types in one call
+bool needs_element_loop(const nlohmann::json & value_type)
+{
+  return rosidlcpp_core::is_namespaced(value_type) || value_type["name"] == "wstring" ||
+         value_type["name"] == "wchar";
+}
+
 auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::string& suffix) -> std::vector<std::string> {
   std::vector<std::string> strlist;
   strlist.emplace_back("// Member: " + member["name"].get<std::string>());
@@ -156,7 +163,7 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
   if (rosidlcpp_core::is_nestedtype(member["type"])) {
     strlist.emplace_back("{");
     if (rosidlcpp_core::is_array(member["type"])) {
-      if (!rosidlcpp_core::is_namespaced(member["type"]["value_type"]) && member["type"]["value_type"]["name"] != "wstring") {
+      if (!needs_element_loop(member["type"]["value_type"])) {
         strlist.emplace_back("  cdr << ros_message." + member["name"].get<std::string>() + ";");
       } else {
         strlist.emplace_back("  for (size_t i = 0; i < " + std::to_string(member["type"]["size"].get<size_t>()) + "; i++) {");
@@ -164,13 +171,15 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
           strlist.emplace_back("    " + fmt::format("{}", fmt::join(member["type"]["value_type"]["namespaces"], "::")) + "::typesupport_fastrtps_cpp::cdr_serialize" + suffix + "(");
           strlist.emplace_back("      ros_message." + member["name"].get<std::string>() + "[i],");
           strlist.emplace_back("      cdr" + nested_extra_args + ");");
+        } else if (member["type"]["value_type"]["name"] == "wchar") {
+          strlist.emplace_back("    cdr << static_cast<wchar_t>(ros_message." + member["name"].get<std::string>() + "[i]);");
         } else {
           strlist.emplace_back("    rosidl_typesupport_fastrtps_cpp::cdr_serialize(cdr, ros_message." + member["name"].get<std::string>() + "[i]);");
         }
         strlist.emplace_back("  }");
       }
     } else {
-      if (rosidlcpp_core::is_bounded(member["type"]) || rosidlcpp_core::is_namespaced(member["type"]["value_type"]) || member["type"]["value_type"]["name"] == "wstring") {
+      if (rosidlcpp_core::is_bounded(member["type"]) || needs_element_loop(member["type"]["value_type"])) {
         strlist.emplace_back("  size_t size = ros_message." + member["name"].get<std::string>() + ".size();");
         if (rosidlcpp_core::is_bounded(member["type"])) {
           strlist.emplace_back("  if (size > " + std::to_string(member["type"]["maximum_size"].get<size_t>()) + ") {");
@@ -178,7 +187,7 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
           strlist.emplace_back("  }");
         }
       }
-      if ((!rosidlcpp_core::is_namespaced(member["type"]["value_type"]) && member["type"]["value_type"]["name"] != "wstring") && !rosidlcpp_core::is_bounded(member["type"])) {
+      if (!needs_element_loop(member["type"]["value_type"]) && !rosidlcpp_core::is_bounded(member["type"])) {
         strlist.emplace_back("  cdr << ros_message." + member["name"].get<std::string>() + ";");
       } else {
         strlist.emplace_back("  cdr << static_cast<uint32_t>(size);");

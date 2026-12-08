@@ -406,6 +406,9 @@ string{% if existsIn(type_, "maximum_size") -%}
 {%    else if type_.name == "char" %}
                      all(ord(val) >= 0 and ord(val) < 256 for val in value)), \
 {% set assert_msg_suffixes = push_back(assert_msg_suffixes, "and each char in [0, 255]") %}
+{%    else if type_.name == "wchar" %}
+                     all(len(val) == 1 and ord(val) < 65536 for val in value)), \
+{% set assert_msg_suffixes = push_back(assert_msg_suffixes, "and each wchar a single character in [0, 65535]") %}
 {%    else if is_float(type_) %}
 {%      if type_.name == "float" %}
 {% set name = "float" %}
@@ -441,6 +444,11 @@ string{% if existsIn(type_, "maximum_size") -%}
                      len(value) == 1 and ord(value) >= -128 and ord(value) < 128), \
                     "The '{{ member.name }}' field must be of type 'str' or 'collections.UserString' " \
                     'with length 1 and the character ord() in [-128, 127]'
+{%  else if type_.name == "wchar" %}
+                    (isinstance(value, str) and
+                     len(value) == 1 and ord(value) < 65536), \
+                    "The '{{ member.name }}' field must be of type 'str' " \
+                    'with length 1 and the character ord() in [0, 65535]'
 {%  else if is_string(type_) %}
                     isinstance(value, str), \
                     "The '{{ member.name }}' field must be of type '{{ get_python_type(type_) }}'"

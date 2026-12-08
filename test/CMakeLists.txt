@@ -7,7 +7,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_test REQUIRED)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-  foreach(_check parity interop)
+  foreach(_check parity interop wchar)
     ament_add_test(${_check}
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/${_check}/${_check}.py
         --work ${CMAKE_CURRENT_BINARY_DIR}/${_check}

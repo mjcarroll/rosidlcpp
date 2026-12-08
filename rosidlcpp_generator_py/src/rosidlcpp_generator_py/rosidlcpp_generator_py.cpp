@@ -577,6 +577,7 @@ auto primitive_msg_type_to_c(const nlohmann::json& type) -> std::string {
       {"uint32", "uint32_t"},
       {"uint64", "uint64_t"},
       {"char", "char"},
+      {"wchar", "uint16_t"},
       {"octet", "uint8_t"},
       {"string", "rosidl_runtime_c__String"},
       {"wstring", "rosidl_runtime_c__U16String"},

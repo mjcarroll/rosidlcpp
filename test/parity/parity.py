@@ -244,6 +244,17 @@ def generated(build_dir):
         and not p.name.endswith('__arguments.json')}
 
 
+# Fixes that stock does not have yet. A file listed here must differ, so that the
+# entry is removed once a stock release includes the fix.
+EXPECTED_DIFFERENCES = {
+    # https://github.com/ros2/rosidl_python/pull/285
+    'parity_idl': {
+        'rosidl_generator_py/parity_idl/msg/_wide_and_keys.py',
+        'rosidl_generator_py/parity_idl/msg/_wide_and_keys_s.c',
+    },
+}
+
+
 def main():
     """Run the comparison."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -282,8 +293,14 @@ def main():
             b = normalize(cpp[key], cpp_dir) if key in cpp else []
             if a != b:
                 differing.append((key, a, b))
+        expected = EXPECTED_DIFFERENCES.get(name, set())
+        for key in sorted(expected - {k for k, _, _ in differing}):
+            print(f'{name}: {key} was expected to differ from stock but does not')
+            failed = True
+        differing = [d for d in differing if d[0] not in expected]
         counts = collections.Counter(k.split('/')[0] for k, _, _ in differing)
-        print(f'{name}: {len(differing)} of {len(stock)} files differ {dict(counts)}')
+        note = f' ({len(expected)} expected differences)' if expected else ''
+        print(f'{name}: {len(differing)} of {len(stock)} files differ {dict(counts)}{note}')
         failed = failed or bool(differing)
         shown = set()
         for key, a, b in differing:
