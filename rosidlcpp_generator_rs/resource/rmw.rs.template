@@ -1,0 +1,137 @@
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+{% for message in messages %}
+
+#[link(name = "{{ package_name }}__rosidl_typesupport_c")]
+extern "C" {
+    fn rosidl_typesupport_c__get_message_type_support_handle__{{ package_name }}__{{ message.namespace }}__{{ message.name }}() -> *const std::ffi::c_void;
+}
+
+#[link(name = "{{ package_name }}__rosidl_generator_c")]
+extern "C" {
+    fn {{ package_name }}__{{ message.namespace }}__{{ message.name }}__init(msg: *mut {{ message.name }}) -> bool;
+    fn {{ package_name }}__{{ message.namespace }}__{{ message.name }}__Sequence__init(seq: *mut rosidl_runtime_rs::Sequence<{{ message.name }}>, size: usize) -> bool;
+    fn {{ package_name }}__{{ message.namespace }}__{{ message.name }}__Sequence__fini(seq: *mut rosidl_runtime_rs::Sequence<{{ message.name }}>);
+    fn {{ package_name }}__{{ message.namespace }}__{{ message.name }}__Sequence__copy(in_seq: &rosidl_runtime_rs::Sequence<{{ message.name }}>, out_seq: *mut rosidl_runtime_rs::Sequence<{{ message.name }}>) -> bool;
+}
+
+// Corresponds to {{ package_name }}__{{ message.namespace }}__{{ message.name }}
+#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
+
+{% for line in message.comments %}
+///{% if line != "" %}{{ " " + line }}{% endif %}
+
+{% endfor %}
+{% if length(message.comments) == 0 %}
+
+// This struct is not documented.
+#[allow(missing_docs)]
+{% endif %}
+
+{% if message.non_camel_case %}
+#[allow(non_camel_case_types)]
+{% endif %}
+#[repr(C)]
+#[derive(Clone, Debug, PartialEq, PartialOrd)]
+pub struct {{ message.name }} {
+{% for member in message.members %}
+{% for line in member.comments %}
+    ///{% if line != "" %}{{ " " + line }}{% endif %}
+
+{% endfor %}
+{% if length(member.comments) == 0 %}
+
+    // This member is not documented.
+    #[allow(missing_docs)]
+{% endif %}
+{% if member.big_array %}
+    #[cfg_attr(feature = "serde", serde(with = "serde_big_array::BigArray"))]
+{% endif %}
+    pub {{ member.name }}: {{ member.rmw_type }},
+
+{% endfor %}
+}
+
+{% if length(message.constants) > 0 %}
+impl {{ message.name }} {
+{% for constant in message.constants %}
+{% for line in constant.comments %}
+    ///{% if line != "" %}{{ " " + line }}{% endif %}
+
+{% endfor %}
+{% if length(constant.comments) == 0 %}
+
+    // This constant is not documented.
+    #[allow(missing_docs)]
+{% endif %}
+    pub const {{ constant.name }}: {{ constant.type }} = {{ constant.value }};
+
+{% endfor %}
+}
+{% endif %}
+
+impl Default for {{ message.name }} {
+  fn default() -> Self {
+    unsafe {
+      let mut msg = std::mem::zeroed();
+      if !{{ package_name }}__{{ message.namespace }}__{{ message.name }}__init(&mut msg as *mut _) {
+        panic!("Call to {{ package_name }}__{{ message.namespace }}__{{ message.name }}__init() failed");
+      }
+      msg
+    }
+  }
+}
+
+impl rosidl_runtime_rs::SequenceAlloc for {{ message.name }} {
+  fn sequence_init(seq: &mut rosidl_runtime_rs::Sequence<Self>, size: usize) -> bool {
+    // SAFETY: This is safe since the pointer is guaranteed to be valid/initialized.
+    unsafe { {{ package_name }}__{{ message.namespace }}__{{ message.name }}__Sequence__init(seq as *mut _, size) }
+  }
+  fn sequence_fini(seq: &mut rosidl_runtime_rs::Sequence<Self>) {
+    // SAFETY: This is safe since the pointer is guaranteed to be valid/initialized.
+    unsafe { {{ package_name }}__{{ message.namespace }}__{{ message.name }}__Sequence__fini(seq as *mut _) }
+  }
+  fn sequence_copy(in_seq: &rosidl_runtime_rs::Sequence<Self>, out_seq: &mut rosidl_runtime_rs::Sequence<Self>) -> bool {
+    // SAFETY: This is safe since the pointer is guaranteed to be valid/initialized.
+    unsafe { {{ package_name }}__{{ message.namespace }}__{{ message.name }}__Sequence__copy(in_seq, out_seq as *mut _) }
+  }
+}
+
+impl rosidl_runtime_rs::Message for {{ message.name }} {
+  type RmwMsg = Self;
+  fn into_rmw_message(msg_cow: std::borrow::Cow<'_, Self>) -> std::borrow::Cow<'_, Self::RmwMsg> { msg_cow }
+  fn from_rmw_message(msg: Self::RmwMsg) -> Self { msg }
+}
+
+impl rosidl_runtime_rs::RmwMessage for {{ message.name }} where Self: Sized {
+  const TYPE_NAME: &'static str = "{{ package_name }}/{{ message.namespace }}/{{ message.name }}";
+  fn get_type_support() -> *const std::ffi::c_void {
+    // SAFETY: No preconditions for this function.
+    unsafe { rosidl_typesupport_c__get_message_type_support_handle__{{ package_name }}__{{ message.namespace }}__{{ message.name }}() }
+  }
+}
+
+{% endfor %}
+{% for service in services %}
+
+#[link(name = "{{ package_name }}__rosidl_typesupport_c")]
+extern "C" {
+    fn rosidl_typesupport_c__get_service_type_support_handle__{{ package_name }}__{{ service.namespace }}__{{ service.name }}() -> *const std::ffi::c_void;
+}
+
+// Corresponds to {{ package_name }}__{{ service.namespace }}__{{ service.name }}
+#[allow(missing_docs, non_camel_case_types)]
+pub struct {{ service.name }};
+
+impl rosidl_runtime_rs::Service for {{ service.name }} {
+    type Request = {{ service.name }}_Request;
+    type Response = {{ service.name }}_Response;
+
+    fn get_type_support() -> *const std::ffi::c_void {
+        // SAFETY: No preconditions for this function.
+        unsafe { rosidl_typesupport_c__get_service_type_support_handle__{{ package_name }}__{{ service.namespace }}__{{ service.name }}() }
+    }
+}
+
+{% endfor %}

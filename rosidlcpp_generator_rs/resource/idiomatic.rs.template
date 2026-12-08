@@ -1,0 +1,253 @@
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+{% for message in messages %}
+
+// Corresponds to {{ package_name }}__{{ message.namespace }}__{{ message.name }}
+{% for line in message.comments %}
+///{% if line != "" %}{{ " " + line }}{% endif %}
+
+{% endfor %}
+{% if length(message.comments) == 0 %}
+
+// This struct is not documented.
+#[allow(missing_docs)]
+{% endif %}
+
+{% if message.non_camel_case %}
+#[allow(non_camel_case_types)]
+{% endif %}
+#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
+#[derive(Clone, Debug, PartialEq, PartialOrd)]
+pub struct {{ message.name }} {
+{% for member in message.members %}
+{% for line in member.comments %}
+    ///{% if line != "" %}{{ " " + line }}{% endif %}
+
+{% endfor %}
+{% if length(member.comments) == 0 %}
+
+    // This member is not documented.
+    #[allow(missing_docs)]
+{% endif %}
+{% if member.big_array %}
+    #[cfg_attr(feature = "serde", serde(with = "serde_big_array::BigArray"))]
+{% endif %}
+    pub {{ member.name }}: {{ member.idiomatic_type }},
+
+{% endfor %}
+}
+
+{% if length(message.constants) > 0 %}
+impl {{ message.name }} {
+{% for constant in message.constants %}
+{% for line in constant.comments %}
+    ///{% if line != "" %}{{ " " + line }}{% endif %}
+
+{% endfor %}
+{% if length(constant.comments) == 0 %}
+
+    // This constant is not documented.
+    #[allow(missing_docs)]
+{% endif %}
+    pub const {{ constant.name }}: {{ constant.type }} = {{ constant.value }};
+
+{% endfor %}
+}
+{% endif %}
+
+impl Default for {{ message.name }} {
+  fn default() -> Self {
+    <Self as rosidl_runtime_rs::Message>::from_rmw_message(super::{{ message.namespace }}::rmw::{{ message.name }}::default())
+  }
+}
+
+impl rosidl_runtime_rs::Message for {{ message.name }} {
+  type RmwMsg = super::{{ message.namespace }}::rmw::{{ message.name }};
+
+  fn into_rmw_message(msg_cow: std::borrow::Cow<'_, Self>) -> std::borrow::Cow<'_, Self::RmwMsg> {
+    match msg_cow {
+      std::borrow::Cow::Owned(msg) => std::borrow::Cow::Owned(Self::RmwMsg {
+{% for member in message.members %}
+        {{ member.name }}: {{ member.owned }},
+{% endfor %}
+      }),
+      std::borrow::Cow::Borrowed(msg) => std::borrow::Cow::Owned(Self::RmwMsg {
+{% for member in message.members %}
+        {{ member.name }}: {{ member.borrowed }},
+{% endfor %}
+      })
+    }
+  }
+
+  fn from_rmw_message(msg: Self::RmwMsg) -> Self {
+    Self {
+{% for member in message.members %}
+      {{ member.name }}: {{ member.from_rmw }},
+{% endfor %}
+    }
+  }
+}
+
+{% endfor %}
+{% for service in services %}
+
+#[link(name = "{{ package_name }}__rosidl_typesupport_c")]
+extern "C" {
+    fn rosidl_typesupport_c__get_service_type_support_handle__{{ package_name }}__{{ service.namespace }}__{{ service.name }}() -> *const std::ffi::c_void;
+}
+
+// Corresponds to {{ package_name }}__{{ service.namespace }}__{{ service.name }}
+#[allow(missing_docs, non_camel_case_types)]
+pub struct {{ service.name }};
+
+impl rosidl_runtime_rs::Service for {{ service.name }} {
+    type Request = {{ service.name }}_Request;
+    type Response = {{ service.name }}_Response;
+
+    fn get_type_support() -> *const std::ffi::c_void {
+        // SAFETY: No preconditions for this function.
+        unsafe { rosidl_typesupport_c__get_service_type_support_handle__{{ package_name }}__{{ service.namespace }}__{{ service.name }}() }
+    }
+}
+
+{% endfor %}
+{% for action in actions %}
+
+#[link(name = "{{ package_name }}__rosidl_typesupport_c")]
+extern "C" {
+    fn rosidl_typesupport_c__get_action_type_support_handle__{{ package_name }}__{{ action.namespace }}__{{ action.name }}() -> *const std::ffi::c_void;
+}
+
+// Corresponds to {{ package_name }}__{{ action.namespace }}__{{ action.name }}
+#[allow(missing_docs, non_camel_case_types)]
+pub struct {{ action.name }};
+
+impl rosidl_runtime_rs::Action for {{ action.name }} {
+  // --- Associated types for client library users ---
+  /// The goal message defined in the action definition.
+  type Goal = {{ action.name }}_Goal;
+
+  /// The result message defined in the action definition.
+  type Result = {{ action.name }}_Result;
+
+  /// The feedback message defined in the action definition.
+  type Feedback = {{ action.name }}_Feedback;
+
+  // --- Associated types for client library implementation ---
+  /// The feedback message with generic fields which wraps the feedback message.
+  type FeedbackMessage = super::{{ action.namespace }}::{{ action.name }}_FeedbackMessage;
+
+  /// The send_goal service using a wrapped version of the goal message as a request.
+  type SendGoalService = super::{{ action.namespace }}::{{ action.name }}_SendGoal;
+
+  /// The generic service to cancel a goal.
+  type CancelGoalService = action_msgs::srv::rmw::CancelGoal;
+
+  /// The get_result service using a wrapped version of the result message as a response.
+  type GetResultService = super::{{ action.namespace }}::{{ action.name }}_GetResult;
+
+  // --- Methods for client library implementation ---
+  fn get_type_support() -> *const std::ffi::c_void {
+    // SAFETY: No preconditions for this function.
+    unsafe { rosidl_typesupport_c__get_action_type_support_handle__{{ package_name }}__{{ action.namespace }}__{{ action.name }}() }
+  }
+
+  fn create_goal_request(
+    goal_id: &[u8; 16],
+    goal: super::{{ action.namespace }}::rmw::{{ action.name }}_Goal,
+  ) -> super::{{ action.namespace }}::rmw::{{ action.name }}_SendGoal_Request {
+   super::{{ action.namespace }}::rmw::{{ action.name }}_SendGoal_Request {
+      goal_id: unique_identifier_msgs::msg::rmw::UUID { uuid: *goal_id },
+      goal,
+    }
+  }
+
+  fn split_goal_request(
+    request: super::{{ action.namespace }}::rmw::{{ action.name }}_SendGoal_Request,
+  ) -> (
+    [u8; 16],
+   super::{{ action.namespace }}::rmw::{{ action.name }}_Goal,
+  ) {
+    (request.goal_id.uuid, request.goal)
+  }
+
+  fn create_goal_response(
+    accepted: bool,
+    stamp: (i32, u32),
+  ) -> super::{{ action.namespace }}::rmw::{{ action.name }}_SendGoal_Response {
+   super::{{ action.namespace }}::rmw::{{ action.name }}_SendGoal_Response {
+      accepted,
+      stamp: builtin_interfaces::msg::rmw::Time {
+        sec: stamp.0,
+        nanosec: stamp.1,
+      },
+    }
+  }
+
+  fn get_goal_response_accepted(
+    response: &super::{{ action.namespace }}::rmw::{{ action.name }}_SendGoal_Response,
+  ) -> bool {
+    response.accepted
+  }
+
+  fn get_goal_response_stamp(
+    response: &super::{{ action.namespace }}::rmw::{{ action.name }}_SendGoal_Response,
+  ) -> (i32, u32) {
+    (response.stamp.sec, response.stamp.nanosec)
+  }
+
+  fn create_feedback_message(
+    goal_id: &[u8; 16],
+    feedback: super::{{ action.namespace }}::rmw::{{ action.name }}_Feedback,
+  ) -> super::{{ action.namespace }}::rmw::{{ action.name }}_FeedbackMessage {
+    let mut message = super::{{ action.namespace }}::rmw::{{ action.name }}_FeedbackMessage::default();
+    message.goal_id.uuid = *goal_id;
+    message.feedback = feedback;
+    message
+  }
+
+  fn split_feedback_message(
+    feedback: super::{{ action.namespace }}::rmw::{{ action.name }}_FeedbackMessage,
+  ) -> (
+    [u8; 16],
+   super::{{ action.namespace }}::rmw::{{ action.name }}_Feedback,
+  ) {
+    (feedback.goal_id.uuid, feedback.feedback)
+  }
+
+  fn create_result_request(
+    goal_id: &[u8; 16],
+  ) -> super::{{ action.namespace }}::rmw::{{ action.name }}_GetResult_Request {
+   super::{{ action.namespace }}::rmw::{{ action.name }}_GetResult_Request {
+      goal_id: unique_identifier_msgs::msg::rmw::UUID { uuid: *goal_id },
+    }
+  }
+
+  fn get_result_request_uuid(
+    request: &super::{{ action.namespace }}::rmw::{{ action.name }}_GetResult_Request,
+  ) -> &[u8; 16] {
+    &request.goal_id.uuid
+  }
+
+  fn create_result_response(
+    status: i8,
+    result: super::{{ action.namespace }}::rmw::{{ action.name }}_Result,
+  ) -> super::{{ action.namespace }}::rmw::{{ action.name }}_GetResult_Response {
+   super::{{ action.namespace }}::rmw::{{ action.name }}_GetResult_Response {
+      status,
+      result,
+    }
+  }
+
+  fn split_result_response(
+    response: super::{{ action.namespace }}::rmw::{{ action.name }}_GetResult_Response
+  ) -> (
+    i8,
+   super::{{ action.namespace }}::rmw::{{ action.name }}_Result,
+  ) {
+    (response.status, response.result)
+  }
+}
+
+{% endfor %}
