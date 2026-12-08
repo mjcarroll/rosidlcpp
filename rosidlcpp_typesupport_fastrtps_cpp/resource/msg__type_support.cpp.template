@@ -121,7 +121,7 @@ cdr_deserialize(
 {%   if is_nestedtype(member.type) %}
   {
 {%     if member.type.name == "array" %}
-{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring") %}
+{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring" or member.type.value_type.name == "wchar") %}
     cdr >> ros_message.{{ member.name }};
 {%       else %}
     for (size_t i = 0; i < {{ member.type.size }}; i++) {
@@ -129,6 +129,10 @@ cdr_deserialize(
       {{ join(member.type.value_type.namespaces, "::") }}::typesupport_fastrtps_cpp::cdr_deserialize(
         cdr,
         ros_message.{{ member.name }}[i]);
+{%         else if member.type.value_type.name == "wchar" %}
+      wchar_t tmp;
+      cdr >> tmp;
+      ros_message.{{ member.name }}[i] = static_cast<char16_t>(tmp);
 {%         else %}
       bool succeeded = rosidl_typesupport_fastrtps_cpp::cdr_deserialize(cdr, ros_message.{{ member.name }}[i]);
       if (!succeeded) {
@@ -139,7 +143,7 @@ cdr_deserialize(
     }
 {%       endif %}
 {%     else %}
-{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring" or (member.type.name == "sequence" and existsIn(member.type, "maximum_size"))) %}
+{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring" or member.type.value_type.name == "wchar" or (member.type.name == "sequence" and existsIn(member.type, "maximum_size"))) %}
     cdr >> ros_message.{{ member.name }};
 {%       else %}
     uint32_t cdrSize;
@@ -271,7 +275,7 @@ cdr_deserialize_with_endpoint(
 {%   else if is_nestedtype(member.type) %}
   {
 {%     if member.type.name == "array" %}
-{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring") %}
+{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring" or member.type.value_type.name == "wchar") %}
     cdr >> ros_message.{{ member.name }};
 {%       else %}
     for (size_t i = 0; i < {{ member.type.size }}; i++) {
@@ -281,6 +285,10 @@ cdr_deserialize_with_endpoint(
         ros_message.{{ member.name }}[i],
         endpoint_info,
         serialization_context);
+{%         else if member.type.value_type.name == "wchar" %}
+      wchar_t tmp;
+      cdr >> tmp;
+      ros_message.{{ member.name }}[i] = static_cast<char16_t>(tmp);
 {%         else %}
       bool succeeded = rosidl_typesupport_fastrtps_cpp::cdr_deserialize(cdr, ros_message.{{ member.name }}[i]);
       if (!succeeded) {
@@ -291,7 +299,7 @@ cdr_deserialize_with_endpoint(
     }
 {%       endif %}
 {%     else %}
-{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring" or (member.type.name == "sequence" and existsIn(member.type, "maximum_size"))) %}
+{%       if not (is_namespaced(member.type.value_type) or member.type.value_type.name == "wstring" or member.type.value_type.name == "wchar" or (member.type.name == "sequence" and existsIn(member.type, "maximum_size"))) %}
     cdr >> ros_message.{{ member.name }};
 {%       else %}
     uint32_t cdrSize;

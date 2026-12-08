@@ -3,8 +3,7 @@ module parity_idl {
     struct WideAndKeys {
       @key long id;
       @key string name;
-      // Arrays and sequences of wchar are left out: stock rosidl_typesupport_fastrtps_c
-      // fails to generate them.
+      // Arrays and sequences of wchar are in test/wchar: stock cannot generate them.
       wchar one;
       wstring wide;
     };

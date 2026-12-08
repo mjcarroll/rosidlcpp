@@ -36,5 +36,5 @@ jobs:
         run: |
           source /opt/ros/lyrical/setup.bash
           colcon test --packages-select rosidlcpp_parser rosidlcpp_generator_core rosidlcpp_tests \
-            --event-handlers console_direct+ --ctest-args --no-tests=error -R '(_test|parity|interop)$'
+            --event-handlers console_direct+ --ctest-args --no-tests=error -R '(_test|parity|interop|wchar)$'
           colcon test-result --verbose

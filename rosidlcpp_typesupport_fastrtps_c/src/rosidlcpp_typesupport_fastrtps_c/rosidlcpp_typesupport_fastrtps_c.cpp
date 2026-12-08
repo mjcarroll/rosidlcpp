@@ -213,8 +213,7 @@ auto generate_member_for_cdr_serialize(const nlohmann::json& member, const std::
       strlist.emplace_back("  }");
     } else if (rosidlcpp_core::is_primitive(type) && type["name"] == "wchar") {
       strlist.emplace_back("  for (size_t i = 0; i < size; ++i) {");
-      strlist.emplace_back("    cdr_serialize" + suffix + "_" + fmt::format("{}__{}(", fmt::join(type["namespaces"], "__"), type["name"]));
-      strlist.emplace_back("      &array_ptr[i], cdr" + nested_extra_args + ");");
+      strlist.emplace_back("    cdr << static_cast<wchar_t>(array_ptr[i]);");
       strlist.emplace_back("  }");
     } else if (rosidlcpp_core::is_primitive(type)) {
       strlist.emplace_back("  cdr.serialize_array(array_ptr, size);");
