@@ -332,7 +332,8 @@ auto serialize_field(const nlohmann::json &member) -> nlohmann::ordered_json {
   return {
       {"name", member["name"].get<std::string>()},
       {"type", serialize_field_type(member["type"])},
-      {"default_value", member.contains("default") ? format_default(member["default"]) : ""},
+      {"default_value", member.contains("default_text") ? member["default_text"].get<std::string>()
+                        : member.contains("default") ? format_default(member["default"]) : ""},
   };
 }
 

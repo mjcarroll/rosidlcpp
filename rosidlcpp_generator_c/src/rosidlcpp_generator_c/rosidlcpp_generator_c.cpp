@@ -595,9 +595,11 @@ auto static_seq_n(const std::string& varname, int n) -> std::string {
 
 auto static_seq(const std::string& varname, const nlohmann::json& value) -> std::string {
   if (value.is_string()) {
-    std::string n_str = value.get<std::string>();
+    const std::string n_str = value.get<std::string>();
     if (!n_str.empty()) {
-      return fmt::format("{{{}, {}, {}}}", varname, n_str.size(), n_str.size());
+      // Stock rosidl counts code points, not bytes.
+      const auto length = std::count_if(n_str.begin(), n_str.end(), [](char c) { return (c & 0xC0) != 0x80; });
+      return fmt::format("{{{}, {}, {}}}", varname, length, length);
     }
   } else if (value.is_array() && value.size() > 0) {
     return fmt::format("{{{}, {}, {}}}", varname, value.size(), value.size());
@@ -605,16 +607,29 @@ auto static_seq(const std::string& varname, const nlohmann::json& value) -> std:
   return std::string("{NULL, 0, 0}");
 }
 
+// Stock rosidl writes escape_string(repr(value.encode('utf-8'))[2:-1]) here.
 auto utf8_encode(const std::string& value_string) -> std::string {
-  std::string utf8_encoded;
-  for (const auto& c : rosidlcpp_core::escape_string(value_string)) {
-    if (static_cast<unsigned char>(c) < 0x80) {
-      utf8_encoded += c;
+  const bool double_quoted = value_string.find('\'') != std::string::npos &&
+                             value_string.find('"') == std::string::npos;
+  std::string repr;
+  for (const char c : value_string) {
+    const auto byte = static_cast<unsigned char>(c);
+    if (c == '\\' || (c == '\'' && !double_quoted)) {
+      repr += '\\';
+      repr += c;
+    } else if (c == '\t') {
+      repr += "\\t";
+    } else if (c == '\n') {
+      repr += "\\n";
+    } else if (c == '\r') {
+      repr += "\\r";
+    } else if (byte < 0x20 || byte >= 0x7f) {
+      repr += fmt::format("\\x{:02x}", byte);
     } else {
-      utf8_encoded += fmt::format("\\x{:02x}", static_cast<unsigned char>(c));
+      repr += c;
     }
   }
-  return utf8_encoded;
+  return rosidlcpp_core::escape_string(repr);
 }
 
 auto field_type_id_to_name(int field_type_id) -> std::string {

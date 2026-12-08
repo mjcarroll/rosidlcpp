@@ -596,6 +596,8 @@ auto parse_structure(std::string_view& content_view, TypedefMap typedefs) -> jso
         // Process annotations
         if (annotations.contains("default")) {
           if (member["type"].contains("value_type")) {
+            // The type description reports the list exactly as it was written.
+            member["default_text"] = annotations["default"][0]["value"];
             member["default"] = parse_default_list(annotations["default"][0]["value"].get<std::string>());
           } else {
             member["default"] = annotations["default"][0]["value"];
