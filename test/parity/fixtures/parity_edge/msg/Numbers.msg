@@ -1,0 +1,13 @@
+float32 a 0.1
+float64 b 1e300
+float64 c -0.0
+float32 d 3
+int64 e -9223372036854775808
+uint64 f 18446744073709551615
+byte g 255
+char h 65
+bool[3] i [true,false,true]
+float64[<=4] j [1.5, 2, 1e-7]
+int64 MIN=-9223372036854775808
+uint64 MAX=18446744073709551615
+float32 PI=3.14159265358979

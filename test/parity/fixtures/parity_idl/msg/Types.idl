@@ -1,0 +1,17 @@
+module parity_idl {
+  module msg {
+    typedef int32 int32__3[3];
+    struct Types {
+      short a;
+      unsigned short b;
+      long c;
+      unsigned long d;
+      long long e;
+      unsigned long long f;
+      int32 g, h;
+      int32__3 i;
+      sequence<unsigned long> j;
+      sequence<long long, 3> k;
+    };
+  };
+};
