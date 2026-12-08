@@ -164,6 +164,20 @@ inline std::string to_yaml(const {{ message.type.name }} & msg, bool use_flow_st
   }
   return out.str();
 }
+
+template<typename T, std::enable_if_t<std::is_same_v<std::decay_t<T>, {{ message_typename }}>, int> = 0>
+constexpr auto as_tuple_ref(T && msg)
+{
+{% if length(message.members) == 1 %}
+  return std::forward_as_tuple(std::forward<T>(msg).{% for member in message.members %}{{ member.name }}{% endfor %});
+{% else %}
+  return std::forward_as_tuple(
+{% for member in message.members %}
+    std::forward<T>(msg).{{ member.name }}{% if loop.is_last %});{% else %},{% endif %}
+
+{% endfor %}
+{% endif %}
+}
 {% for ns in custom_range(length(message.type.namespaces) - 1, -1, -1) %}
 
 }  // namespace {{ at(message.type.namespaces, ns) }}
@@ -190,13 +204,13 @@ inline std::string to_yaml(const {{ message_typename }} & msg)
 
 {% endif %}
 template<>
-inline const char * data_type<{{ message_typename }}>()
+constexpr const char * data_type<{{ message_typename }}>()
 {
   return "{{ message_typename }}";
 }
 
 template<>
-inline const char * name<{{ message_typename }}>()
+constexpr const char * name<{{ message_typename }}>()
 {
   return "{{ message_fully_qualified_name }}";
 }
@@ -214,5 +228,16 @@ struct has_bounded_size<{{ message_typename }}>
 template<>
 struct is_message<{{ message_typename }}>
   : std::true_type {};
+
+template<>
+struct MessageTraits<{{ message_typename }}>
+{
+  static constexpr std::size_t member_count = {{ length(message.members) }};
+  static constexpr std::array<std::string_view, member_count> member_names = {
+{% for member in message.members %}
+    "{{ member.name }}",
+{% endfor %}
+  };
+};
 
 }  // namespace rosidl_generator_traits
