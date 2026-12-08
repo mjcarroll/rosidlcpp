@@ -24,36 +24,17 @@ jobs:
           apt-get update
           rosdep update --rosdistro lyrical
           rosdep install --from-paths src --ignore-src -y --rosdistro lyrical
-          apt-get install -y \
-            ros-lyrical-rmw-fastrtps-cpp \
-            ros-lyrical-rosidl-default-generators \
-            ros-lyrical-rosidl-generator-rs \
-            ros-lyrical-rosidl-runtime-py \
-            ros-lyrical-sensor-msgs
 
       - name: Build
         run: |
           source /opt/ros/lyrical/setup.bash
-          colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 
-      - name: Unit tests
+      # Unit tests, parity with stock rosidl and interop with stock rosidl.
+      # Upstream's linter tests are not run.
+      - name: Test
         run: |
           source /opt/ros/lyrical/setup.bash
-          colcon build --build-base build-test --install-base install-test \
-            --packages-up-to rosidlcpp_parser rosidlcpp_generator_core \
-            --cmake-args -DBUILD_TESTING=ON
-          for package in rosidlcpp_parser rosidlcpp_generator_core; do
-            ctest --test-dir "build-test/$package" --output-on-failure --no-tests=error -R _test -V
-          done
-
-      - name: Parity with stock rosidl
-        run: |
-          source /opt/ros/lyrical/setup.bash
-          python3 src/rosidlcpp/test/parity/parity.py \
-            --rosidlcpp install --work "$RUNNER_TEMP/parity" --diffs 5
-
-      - name: Interop with stock rosidl
-        run: |
-          source /opt/ros/lyrical/setup.bash
-          python3 src/rosidlcpp/test/interop/interop.py \
-            --rosidlcpp install --work "$RUNNER_TEMP/interop"
+          colcon test --packages-select rosidlcpp_parser rosidlcpp_generator_core rosidlcpp_tests \
+            --event-handlers console_direct+ --ctest-args --no-tests=error -R '(_test|parity|interop)$'
+          colcon test-result --verbose

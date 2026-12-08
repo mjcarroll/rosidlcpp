@@ -1,0 +1,12 @@
+module parity_idl {
+  module msg {
+    struct WideAndKeys {
+      @key long id;
+      @key string name;
+      // Arrays and sequences of wchar are left out: stock rosidl_typesupport_fastrtps_c
+      // fails to generate them.
+      wchar one;
+      wstring wide;
+    };
+  };
+};

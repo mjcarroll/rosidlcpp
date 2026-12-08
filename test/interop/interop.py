@@ -65,22 +65,16 @@ def prefix_env(env, prefixes):
     return env
 
 
-def rosidlcpp_prefixes(root):
-    """List the prefixes of an isolated or merged rosidlcpp install."""
-    if (root / 'share').is_dir():
-        return [root]
-    return sorted(p for p in root.iterdir() if (p / 'share').is_dir())
-
-
 def main():
     """Build both combinations and run the checks."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rosidlcpp', type=Path, required=True)
+    parser.add_argument('--rosidlcpp', type=Path)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--jobs', type=int, default=8)
     args = parser.parse_args()
     work = args.work.resolve()
-    generator_prefixes = rosidlcpp_prefixes(args.rosidlcpp.resolve())
+    generator_prefixes = parity.rosidlcpp_prefixes(args.rosidlcpp and args.rosidlcpp.resolve())
+    stock = parity.stock_environment()
 
     installed = []
     for label, (base_generator, top_generator) in COMBINATIONS.items():
@@ -91,17 +85,22 @@ def main():
         )
         for name, generator, files, depends in packages:
             source = parity.write_package(work / 'src', name, files, depends)
-            env = prefix_env(os.environ, installed)
+            env = prefix_env(stock, installed)
             if generator == 'rosidlcpp':
                 env = prefix_env(env, generator_prefixes)
             build, install = work / 'build' / name, work / 'install' / name
-            run(['cmake', '-S', str(source), '-B', str(build), '-DBUILD_TESTING=OFF',
+            run(['cmake', '-S', str(source), '-B', str(build), '-G', 'Unix Makefiles',
+                 '-DBUILD_TESTING=OFF',
                  f'-DCMAKE_INSTALL_PREFIX={install}'], env)
             run(['cmake', '--build', str(build), f'-j{args.jobs}', '--target', 'install'], env)
+            ran = parity.generators_run(build)
+            replaced = {n for n in ran if n.startswith('rosidlcpp_')}
+            if bool(replaced) != (generator == 'rosidlcpp') or not ran:
+                sys.exit(f'{name} was meant to use {generator} but ran {sorted(ran)}')
             installed.insert(0, install)
             print(f'built {name} with {generator}')
 
-    env = prefix_env(os.environ, installed)
+    env = prefix_env(stock, installed)
     env['RMW_IMPLEMENTATION'] = 'rmw_fastrtps_cpp'
     env['ROS_PYTHON_CHECK_FIELDS'] = '1'
     env['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'

@@ -19,10 +19,14 @@ Source the ROS installation first, then run:
 
     parity.py --rosidlcpp <rosidlcpp install dir> --work <scratch dir>
 
+--rosidlcpp may be left out if the rosidlcpp packages are already sourced, as
+they are under "colcon test".  They are removed again for the stock build.
+
 Each fixture package is built twice, once with the stock generators and once
 with rosidlcpp.  Python files are compared as syntax trees, other files
 ignoring comments and whitespace outside string literals.
-Exits non-zero if a build fails or any file differs.
+Exits non-zero if a build fails, any file differs, or a build did not run the
+generators it was meant to compare.
 """
 
 import argparse
@@ -32,6 +36,7 @@ import difflib
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -39,6 +44,14 @@ import sys
 HERE = Path(__file__).resolve().parent
 SUFFIXES = ('.h', '.hpp', '.c', '.cpp', '.json', '.py', '.rs', '.toml')
 GENERATOR_DIRS = ('rosidl_generator_', 'rosidl_typesupport_')
+# Every generator rosidlcpp replaces.  Each one must run and write files.
+GENERATORS = tuple(f'rosidl_{name}' for name in (
+    'generator_c', 'generator_cpp', 'generator_py', 'generator_rs',
+    'generator_type_description', 'typesupport_c', 'typesupport_cpp',
+    'typesupport_fastrtps_c', 'typesupport_fastrtps_cpp',
+    'typesupport_introspection_c', 'typesupport_introspection_cpp'))
+PATH_VARIABLES = (('AMENT_PREFIX_PATH', ''), ('CMAKE_PREFIX_PATH', ''),
+                  ('LD_LIBRARY_PATH', 'lib'))
 
 PACKAGE_XML = """<?xml version="1.0"?>
 <package format="3">
@@ -107,20 +120,86 @@ def fixtures(root):
     return packages
 
 
-def build(package, build_dir, rosidlcpp, jobs):
-    """Configure and build a package; return an error string or None."""
+def is_rosidlcpp(prefix):
+    """Tell whether an install prefix holds rosidlcpp packages."""
+    return any((prefix / 'share').glob('rosidlcpp_*'))
+
+
+def rosidlcpp_prefixes(root=None):
+    """Find rosidlcpp in an install directory, or in the sourced environment."""
+    if root is None:
+        candidates = [Path(p) for p in os.environ['AMENT_PREFIX_PATH'].split(os.pathsep) if p]
+    elif (root / 'share').is_dir():
+        candidates = [root]
+    else:
+        # An isolated colcon install has one prefix per package.
+        candidates = sorted(p for p in root.iterdir() if (p / 'share').is_dir())
+    found = [p.resolve() for p in candidates if is_rosidlcpp(p)]
+    if not found:
+        sys.exit(f'No rosidlcpp packages found in {root or "AMENT_PREFIX_PATH"}')
+    return found
+
+
+def stock_environment():
+    """Return the environment without any sourced rosidlcpp prefix."""
     env = dict(os.environ)
-    if rosidlcpp:
-        # Works for both isolated and merged colcon install layouts.
-        prefixes = [rosidlcpp] if (rosidlcpp / 'share').is_dir() else sorted(
-            p for p in rosidlcpp.iterdir() if (p / 'share').is_dir())
-        for variable, sub in (('AMENT_PREFIX_PATH', ''), ('CMAKE_PREFIX_PATH', ''),
-                              ('LD_LIBRARY_PATH', 'lib')):
-            added = [str(p / sub) if sub else str(p) for p in prefixes]
-            env[variable] = os.pathsep.join(added + [env.get(variable, '')])
+    for variable in ('AMENT_PREFIX_PATH', 'CMAKE_PREFIX_PATH', 'LD_LIBRARY_PATH',
+                     'PYTHONPATH', 'PATH'):
+        entries = env.get(variable, '').split(os.pathsep)
+        kept = []
+        for entry in entries:
+            path = Path(entry)
+            if entry and not any(is_rosidlcpp(p) for p in (path, *path.parents[:3])):
+                kept.append(entry)
+        env[variable] = os.pathsep.join(kept)
+    return env
+
+
+def rosidlcpp_environment(prefixes):
+    """Return the stock environment with rosidlcpp added."""
+    env = stock_environment()
+    for variable, sub in PATH_VARIABLES:
+        added = [str(p / sub) if sub else str(p) for p in prefixes]
+        env[variable] = os.pathsep.join(added + [env.get(variable, '')])
+    return env
+
+
+def generators_run(build_dir):
+    """Return the names of the generator executables a build invokes."""
+    names = set()
+    for make in build_dir.rglob('build.make'):
+        for line in make.read_text(errors='replace').splitlines():
+            if line.startswith('\t') and '--generator-arguments-file' in line:
+                words = shlex.split(line)
+                option = next(i for i, w in enumerate(words)
+                              if w.startswith('--generator-arguments-file'))
+                names.add(Path(words[option - 1]).name)
+    return names
+
+
+def check_provenance(label, build_dir, files):
+    """Return what shows that a build did not compare what it should."""
+    ran = generators_run(build_dir)
+    problems = []
+    for stock_name in GENERATORS:
+        replacement = stock_name.replace('rosidl_', 'rosidlcpp_', 1)
+        wanted, unwanted = (
+            (stock_name, replacement) if label == 'stock' else (replacement, stock_name))
+        if wanted not in ran:
+            problems.append(f'{label} build did not run {wanted}')
+        if unwanted in ran:
+            problems.append(f'{label} build ran {unwanted}')
+        if not any(key.startswith(stock_name + '/') for key in files):
+            problems.append(f'{label} build has no files from {stock_name}')
+    return problems
+
+
+def build(package, build_dir, env, jobs):
+    """Configure and build a package; return an error string or None."""
     shutil.rmtree(build_dir, ignore_errors=True)
     for command in (
-        ['cmake', '-S', str(package), '-B', str(build_dir), '-DBUILD_TESTING=OFF'],
+        ['cmake', '-S', str(package), '-B', str(build_dir), '-G', 'Unix Makefiles',
+         '-DBUILD_TESTING=OFF'],
         ['cmake', '--build', str(build_dir), f'-j{jobs}', '--', '-k'],
     ):
         result = subprocess.run(command, env=env, capture_output=True, text=True,
@@ -168,7 +247,7 @@ def generated(build_dir):
 def main():
     """Run the comparison."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rosidlcpp', type=Path, required=True)
+    parser.add_argument('--rosidlcpp', type=Path)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--jobs', type=int, default=8)
     parser.add_argument('--diffs', type=int, default=0,
@@ -176,6 +255,8 @@ def main():
     parser.add_argument('--only', help='run only the fixture with this name')
     args = parser.parse_args()
     work = args.work.resolve()
+    prefixes = rosidlcpp_prefixes(args.rosidlcpp and args.rosidlcpp.resolve())
+    environments = {'stock': stock_environment(), 'rosidlcpp': rosidlcpp_environment(prefixes)}
 
     failed = False
     for package in fixtures(work / 'src'):
@@ -183,13 +264,17 @@ def main():
         if args.only and args.only != name:
             continue
         outputs = {}
-        for label, prefix in (('stock', None), ('rosidlcpp', args.rosidlcpp.resolve())):
+        for label, env in environments.items():
             build_dir = work / label / name
-            error = build(package, build_dir, prefix, args.jobs)
+            error = build(package, build_dir, env, args.jobs)
             if error:
                 print(f'{name}: {label} BUILD FAILED\n{error}')
                 failed = True
-            outputs[label] = (build_dir, generated(build_dir))
+            files = generated(build_dir)
+            for problem in check_provenance(label, build_dir, files):
+                print(f'{name}: {problem}')
+                failed = True
+            outputs[label] = (build_dir, files)
         (stock_dir, stock), (cpp_dir, cpp) = outputs['stock'], outputs['rosidlcpp']
         differing = []
         for key in sorted(set(stock) | set(cpp)):
