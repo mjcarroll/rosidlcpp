@@ -136,7 +136,7 @@ static char implicit_encoding[] = "implicit";
 {%   set encoding = raw_source.encoding %}
 {%   set contents_var = "toplevel_type_raw_source" %}
 {%   if raw_source.content %}
-{%     set contents = join(raw_source.content, "\n") + "\n" %}{# No idea why I need one more char here #}
+{%     set contents = raw_source.text %}
 {%   else %}
 {%     set contents = "" %}
 {%   endif %}

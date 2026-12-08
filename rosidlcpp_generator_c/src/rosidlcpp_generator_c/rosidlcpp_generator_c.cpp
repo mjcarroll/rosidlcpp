@@ -719,6 +719,10 @@ void GeneratorC::run() {
       }
       ros_json["raw_source"]["content"].push_back(line);
     }
+    // The source length must match the file, which may lack a final newline.
+    std::string raw_source_text = raw_source_stream.str();
+    std::erase(raw_source_text, '\r');
+    ros_json["raw_source"]["text"] = raw_source_text;
     ros_json["raw_source"]["encoding"] = std::filesystem::path(raw_source_file_path).extension().string().substr(1);  // Remove the leading dot from the extension
 
     ros_json["package_name"] = m_arguments.package_name;
