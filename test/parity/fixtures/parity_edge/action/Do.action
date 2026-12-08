@@ -1,5 +1,14 @@
+# Comment above section 0
+
+# and a second block
 int32 goal
 ---
+# Comment above section 1
+
+# and a second block
 int32 result
 ---
+# Comment above section 2
+
+# and a second block
 int32 fb

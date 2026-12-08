@@ -37,7 +37,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-SUFFIXES = ('.h', '.hpp', '.c', '.cpp', '.json', '.py')
+SUFFIXES = ('.h', '.hpp', '.c', '.cpp', '.json', '.py', '.rs', '.toml')
 GENERATOR_DIRS = ('rosidl_generator_', 'rosidl_typesupport_')
 
 PACKAGE_XML = """<?xml version="1.0"?>
@@ -139,6 +139,12 @@ def normalize(path, build_dir):
     if path.suffix == '.py':
         # Indentation matters in Python, so compare syntax trees.
         return ast.dump(ast.parse(text), indent=1).splitlines()
+    if path.suffix == '.rs':
+        # Compare tokens.  Doc comments are part of the code; others are not.
+        tokens = re.findall(r'"(?:\\.|[^"\\])*"|//[^\n]*|\w+|\S', text)
+        return [t.rstrip() for t in tokens if not t.startswith('//') or t.startswith('///')]
+    if path.suffix == '.toml':
+        text = re.sub(r'(?m)^#.*$', '', text)
     if path.suffix in ('.h', '.hpp', '.c', '.cpp'):
         # Skip over string literals so that "//" inside one survives.
         text = re.sub(r'("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/',

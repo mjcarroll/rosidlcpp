@@ -27,6 +27,7 @@ jobs:
           apt-get install -y \
             ros-lyrical-rmw-fastrtps-cpp \
             ros-lyrical-rosidl-default-generators \
+            ros-lyrical-rosidl-generator-rs \
             ros-lyrical-rosidl-runtime-py \
             ros-lyrical-sensor-msgs
 
