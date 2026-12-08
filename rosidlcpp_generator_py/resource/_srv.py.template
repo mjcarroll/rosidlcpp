@@ -7,17 +7,24 @@
 {% include "_msg.py.template" %}
 {% set message = service.event_message %}
 {% include "_msg.py.template" %}
+{% if not get_global_variable("type_alias_imported") %}
 
 
-class Metaclass_{{ service.type.name }}(type):
+if typing.TYPE_CHECKING:
+    from typing_extensions import TypeAlias  # noqa: I100, I300
+{% set type_alias_imported = set_global_variable("type_alias_imported", true) %}
+{% endif %}
+
+
+class Metaclass_{{ service.type.name }}(rosidl_pycommon.interface_base_classes.ServiceTypeSupportMeta):
     """Metaclass of service '{{ service.type.name }}'."""
 
-    _TYPE_SUPPORT = None
+    _TYPE_SUPPORT: typing.ClassVar[typing.Optional[PyCapsule]] = None
 
     @classmethod
-    def __import_type_support__(cls):
+    def __import_type_support__(cls) -> None:
         try:
-            from rosidl_generator_py import import_type_support
+            from rosidl_generator_py import import_type_support  # type: ignore[attr-defined]
             module = import_type_support('{{ package_name }}')
         except ImportError:
             import logging
@@ -39,10 +46,14 @@ class Metaclass_{{ service.type.name }}(type):
                 {{ module_name }}.Metaclass_{{ service.event_message.type.name }}.__import_type_support__()
 
 
-class {{ service.type.name }}(metaclass=Metaclass_{{ service.type.name }}):
-    from {{ join(service.type.namespaces, ".") }}.{{ module_name }} import {{ service.request_message.type.name }} as Request
-    from {{ join(service.type.namespaces, ".") }}.{{ module_name }} import {{ service.response_message.type.name }} as Response
-    from {{ join(service.type.namespaces, ".") }}.{{ module_name }} import {{ service.event_message.type.name }} as Event
+class {{ service.type.name }}(rosidl_pycommon.interface_base_classes.BaseService[
+    {{ service.request_message.type.name }},
+    {{ service.response_message.type.name }}
+], metaclass=Metaclass_{{ service.type.name }}):
+    Request: TypeAlias = {{ service.request_message.type.name }}
+    Response: TypeAlias = {{ service.response_message.type.name }}
+    Event: TypeAlias = {{ service.event_message.type.name }}
 
-    def __init__(self):
+    # Should eventually be typing.NoReturn. See mypy#14044
+    def __init__(self) -> None:
         raise NotImplementedError('Service classes can not be instantiated')

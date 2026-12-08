@@ -2,7 +2,17 @@
 {% set include_base = package_name + "/" + interface_path.filedir + "/detail/" + convert_camel_case_to_lower_case_underscore(interface_path.filename) %}
 {% set header_struct = include_base + "__struct.h" %}
 {% set header_functions = include_base + "__functions.h" %}
-{% set header_files = ["Python.h", "stdbool.h", "numpy/ndarrayobject.h", "rosidl_runtime_c/visibility_control.h"] %}
+{% set header_files = ["Python.h", "stdbool.h"] %}
+{% set has_buffer_fields = false %}
+{% for member in message.members %}
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+{%     set has_buffer_fields = true %}
+{%   endif %}
+{% endfor %}
+{% if has_buffer_fields %}
+{%   set header_files = push_back(header_files, "stdint.h") %}
+{% endif %}
+{% set header_files = push_back(push_back(header_files, "numpy/ndarrayobject.h"), "rosidl_runtime_c/visibility_control.h") %}
 {% set header_files = push_back(push_back(header_files, header_struct), header_functions) %}
 {% for header_file in header_files %}
 {%   set include_directives = get_global_variable("include_directives") %}
@@ -70,7 +80,7 @@
 {% endfor %}
 {% if nested_types %}
 // Nested array functions includes
-{%   for type_ in unique(nested_types) %}
+{%   for type_ in nested_types %}
 {% set nested_header = join(type_.namespaces, "/") + "/detail/" + convert_camel_case_to_lower_case_underscore(type_.name) + "__functions.h" %}
 {%     if is_service_type(type_) %}
 {# Service request/response messages are included in the srv__struct #}
@@ -221,6 +231,43 @@ bool {{join(message.type.namespaces, "__") + "__" + convert_camel_case_to_lower_
 {%     endif %}
 {%   else if is_nestedtype(member.type) %}
 {%     if member.type.name == "sequence" and (is_primitive(member.type.value_type) and not is_string(member.type.value_type)) %}
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+    // Check if the field is an rosidl_buffer.Buffer with a non-CPU backend
+    {
+      PyObject * backend_attr = PyObject_GetAttrString(field, "backend_type");
+      if (backend_attr != NULL) {
+        const char * backend_str = PyUnicode_AsUTF8(backend_attr);
+        if (backend_str != NULL && strcmp(backend_str, "cpu") != 0) {
+          // Non-CPU backend: set is_rosidl_buffer flag instead of copying data
+          PyObject * rosidl_buffer_mod = PyImport_ImportModule("rosidl_buffer");
+          if (rosidl_buffer_mod != NULL) {
+            PyObject * get_ptr_func = PyObject_GetAttrString(rosidl_buffer_mod, "_get_buffer_ptr");
+            if (get_ptr_func != NULL) {
+              PyObject * ptr_result = PyObject_CallFunctionObjArgs(get_ptr_func, field, NULL);
+              if (ptr_result != NULL) {
+                uintptr_t buffer_ptr = (uintptr_t)PyLong_AsUnsignedLongLong(ptr_result);
+                ros_message->{{ member.name }}.data = (uint8_t *)buffer_ptr;
+                ros_message->{{ member.name }}.size = 0;
+                ros_message->{{ member.name }}.capacity = 0;
+                ros_message->{{ member.name }}.is_rosidl_buffer = true;
+                ros_message->{{ member.name }}.owns_rosidl_buffer = false;
+                Py_DECREF(ptr_result);
+              }
+              Py_DECREF(get_ptr_func);
+            }
+            Py_DECREF(rosidl_buffer_mod);
+          }
+          Py_DECREF(backend_attr);
+          Py_DECREF(field);
+          // Sentinel is set, skip normal conversion for this field
+          goto {{ member.name }}__done;
+        }
+        Py_DECREF(backend_attr);
+      } else {
+        PyErr_Clear();
+      }
+    }
+{%       endif %}
     if (PyObject_CheckBuffer(field)) {
       // Optimization for converting arrays of primitives
       Py_buffer view;
@@ -470,6 +517,10 @@ bool {{join(message.type.namespaces, "__") + "__" + convert_camel_case_to_lower_
 {%   endif %}
     Py_DECREF(field);
   }
+{%   if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+{{ member.name }}__done:
+  ;
+{%   endif %}
 {%   endif %}
 {% endfor %}
 
@@ -524,6 +575,42 @@ PyObject * {{ join(message.type.namespaces, "__") + "__" + convert_camel_case_to
     memcpy(dst, src, {{ member.type.size }} * sizeof({{ primitive_msg_type_to_c(member.type.value_type) }}));
     Py_DECREF(field);
 {%     else if member.type.name == "sequence" %}
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+    if (ros_message->{{ member.name }}.is_rosidl_buffer) {
+      // The RMW deserialized into a vendor-backed buffer - wrap it in a Python Buffer.
+      // All C++ operations go through the rosidl_buffer._rosidl_buffer_py module since this
+      // file is compiled as C.
+      PyObject * rosidl_buffer_internal = PyImport_ImportModule("rosidl_buffer");
+      if (rosidl_buffer_internal != NULL) {
+        PyObject * take_func = PyObject_GetAttrString(rosidl_buffer_internal, "_take_buffer_from_ptr");
+        if (take_func != NULL) {
+          PyObject * ptr_arg = PyLong_FromUnsignedLongLong(
+            (uint64_t)(uintptr_t)ros_message->{{ member.name }}.data);
+          field = PyObject_CallFunctionObjArgs(take_func, ptr_arg, NULL);
+          Py_XDECREF(ptr_arg);
+          Py_DECREF(take_func);
+          if (field != NULL) {
+            // Ownership transferred to Python - clear the C sequence immediately
+            ros_message->{{ member.name }}.data = NULL;
+            ros_message->{{ member.name }}.size = 0;
+            ros_message->{{ member.name }}.capacity = 0;
+            ros_message->{{ member.name }}.is_rosidl_buffer = false;
+            ros_message->{{ member.name }}.owns_rosidl_buffer = false;
+          }
+        }
+        Py_DECREF(rosidl_buffer_internal);
+      }
+      if (field == NULL) {
+        return NULL;
+      }
+      // Set the Buffer on the Python message object
+      if (PyObject_SetAttrString(_pymessage, "{{ member.name }}", field) == -1) {
+        Py_DECREF(field);
+        return NULL;
+      }
+      Py_DECREF(field);
+    } else {
+{%       endif %}
     field = PyObject_GetAttrString(_pymessage, "{{ member.name }}");
     if (!field) {
       return NULL;
@@ -578,6 +665,9 @@ PyObject * {{ join(message.type.namespaces, "__") + "__" + convert_camel_case_to
       Py_DECREF(ret);
     }
     Py_DECREF(field);
+{%       if member.type.name == "sequence" and not existsIn(member.type, "maximum_size") and member.type.value_type.name == "uint8" %}
+    }
+{%       endif %}
 {%     endif %}
 {%  else %}
 {%   if existsIn(type_, "namespaces") %}

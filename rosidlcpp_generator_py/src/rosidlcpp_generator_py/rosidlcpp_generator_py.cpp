@@ -36,6 +36,7 @@
 #include <iostream>
 #include <limits>
 #include <ostream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -273,6 +274,14 @@ auto get_importable_typesupports(const nlohmann::json& members) -> nlohmann::jso
     }
   }
 
+  // Stock rosidl sorts by (namespaces..., type, attribute).
+  const auto key = [](const nlohmann::json& entry) {
+    auto parts = entry["namespaces"].get<std::vector<std::string>>();
+    parts.push_back(entry["type"].get<std::string>());
+    parts.push_back(entry["type2"].get<std::string>());
+    return parts;
+  };
+  std::sort(result.begin(), result.end(), [&key](const nlohmann::json& a, const nlohmann::json& b) { return key(a) < key(b); });
   return result;
 }
 
@@ -377,6 +386,116 @@ auto get_python_type(const nlohmann::json& type) -> nlohmann::json {
     return type["name"].get<std::string>();
   }
   return "object";
+}
+
+auto is_action_message_name(const std::string& name) -> bool {
+  return name.ends_with(ACTION_GOAL_SUFFIX) || name.ends_with(ACTION_RESULT_SUFFIX) ||
+         name.ends_with(ACTION_FEEDBACK_SUFFIX);
+}
+
+// Quote a string the way stock rosidl does inside typing.Literal[].
+auto quoted_string(const std::string& value) -> std::string {
+  const bool double_quoted = value.contains('\'') && !value.contains('"');
+  std::string result;
+  for (const char c : value) {
+    if (c == '\\' || (c == '\'' && !double_quoted)) {
+      result += '\\';
+    }
+    result += c;
+  }
+  return double_quoted ? fmt::format("\"{}\"", result) : fmt::format("'{}'", result);
+}
+
+// Type annotation of a constant or of a field default.
+auto get_value_annotation(const nlohmann::json& type, const nlohmann::json& value) -> std::string {
+  const bool nested = rosidlcpp_core::is_nestedtype(type);
+  const auto& value_type = nested ? type["value_type"] : type;
+  const auto name = value_type["name"].get<std::string>();
+  const auto python_type = get_python_type(value_type).get<std::string>();
+
+  if (nested && SPECIAL_NESTED_BASIC_TYPES.contains(name)) {
+    return rosidlcpp_core::is_array(type)
+               ? fmt::format("numpy.typing.NDArray[{}]", SPECIAL_NESTED_BASIC_TYPES.at(name).dtype)
+               : fmt::format("array.array[{}]", python_type);
+  }
+  if (nested) {
+    return fmt::format("list[{}]", python_type);
+  }
+  if (rosidlcpp_core::is_string(value_type)) {
+    return fmt::format("typing.Literal[{}]", quoted_string(value.get<std::string>()));
+  }
+  if (rosidlcpp_core::is_float(value_type)) {
+    return "float";
+  }
+  if (name == "octet") {
+    return "bytes";
+  }
+  if (name == "boolean") {
+    return value.get<bool>() ? "typing.Literal[True]" : "typing.Literal[False]";
+  }
+  return fmt::format("typing.Literal[{}]", value.dump());
+}
+
+auto get_absolute_typehint(const nlohmann::json& type, nlohmann::json& imports) -> std::string {
+  const auto namespaces = fmt::format("{}", fmt::join(type["namespaces"].get<std::vector<std::string>>(), "."));
+  const auto name = type["name"].get<std::string>();
+  if (is_action_message_name(name)) {
+    const auto module = rosidlcpp_core::camel_to_snake(name.substr(0, name.rfind('_')));
+    imports.push_back(fmt::format("import {}._{}", namespaces, module));
+    return fmt::format("{}._{}.{}", namespaces, module, name);
+  }
+  imports.push_back("import " + namespaces);
+  return namespaces + "." + name;
+}
+
+// Setter and getter annotations of a field, with the imports they need.
+auto get_field_annotations(const nlohmann::json& type) -> nlohmann::json {
+  nlohmann::json imports = nlohmann::json::array();
+  const bool nested = rosidlcpp_core::is_nestedtype(type);
+  const auto& value_type = nested ? type["value_type"] : type;
+  const auto name = value_type["name"].get<std::string>();
+  auto python_type = get_python_type(value_type).get<std::string>();
+
+  std::string setter;
+  std::string getter;
+  if (nested) {
+    if (rosidlcpp_core::is_namespaced(value_type)) {
+      python_type = get_absolute_typehint(value_type, imports);
+    }
+    const bool special = SPECIAL_NESTED_BASIC_TYPES.contains(name);
+    std::string stored = fmt::format("list[{}]", python_type);
+    if (special && rosidlcpp_core::is_array(type)) {
+      imports.push_back("import numpy.typing");
+      stored = fmt::format("numpy.typing.NDArray[{}]", SPECIAL_NESTED_BASIC_TYPES.at(name).dtype);
+    } else if (special) {
+      stored = fmt::format("array.array[{}]", python_type);
+    }
+    getter = fmt::format("typing.Annotated[typing.Any, {}]", stored);
+    setter = fmt::format("collections.abc.Sequence[{}]", python_type);
+    if (special && rosidlcpp_core::is_array(type)) {
+      setter = fmt::format("typing.Union[{}, {}]", stored, setter);
+    }
+  } else if ((rosidlcpp_core::is_string(type) && type.contains("maximum_size")) || name == "char") {
+    imports.push_back("import collections");
+    setter = "typing.Union[str, collections.UserString]";
+  } else if (name == "octet") {
+    setter = "typing.Union[bytes, collections.abc.ByteString]";
+  } else if (rosidlcpp_core::is_namespaced(type)) {
+    setter = get_absolute_typehint(type, imports);
+  } else {
+    setter = python_type;
+  }
+  return {{"setter", setter}, {"getter", getter.empty() ? setter : getter}, {"imports", imports}};
+}
+
+auto get_typing_imports(const nlohmann::json& members) -> nlohmann::json {
+  std::set<std::string> imports;
+  for (const auto& member : members) {
+    for (const auto& statement : get_field_annotations(member["type"])["imports"]) {
+      imports.insert(statement.get<std::string>());
+    }
+  }
+  return imports;
 }
 
 auto get_bound(const nlohmann::json& type) -> nlohmann::json {
@@ -489,6 +608,9 @@ GeneratorPython::GeneratorPython(rosidlcpp_core::GeneratorArguments generator_ar
   GENERATOR_BASE_REGISTER_FUNCTION("get_special_nested_basic_type", 1, get_special_nested_basic_type);
   GENERATOR_BASE_REGISTER_FUNCTION("get_python_type", 1, get_python_type);
   GENERATOR_BASE_REGISTER_FUNCTION("get_bound", 1, get_bound);
+  GENERATOR_BASE_REGISTER_FUNCTION("get_value_annotation", 2, get_value_annotation);
+  GENERATOR_BASE_REGISTER_FUNCTION("get_field_annotations", 1, get_field_annotations);
+  GENERATOR_BASE_REGISTER_FUNCTION("get_typing_imports", 1, get_typing_imports);
   GENERATOR_BASE_REGISTER_FUNCTION("primitive_msg_type_to_c", 1, primitive_msg_type_to_c);
   GENERATOR_BASE_REGISTER_FUNCTION("is_python_builtin", 1, is_python_builtin);
 }
