@@ -14,8 +14,15 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
 #include <nlohmann/json.hpp>
 
+#include <rosidlcpp_generator_core/generator_base.hpp>
 #include <rosidlcpp_generator_core/generator_utils.hpp>
 
 using nlohmann::json;
@@ -77,4 +84,19 @@ TEST(FormatAsIteratorTest, ArrayElementStringNotQuoted) {
   EXPECT_EQ(nlohmann::format_as(it), "foo");
   ++it;
   EXPECT_EQ(nlohmann::format_as(it), "bar");
+}
+
+TEST(GeneratorBaseTest, RosDistroIsEmptyWhenUnset) {
+  ASSERT_EQ(unsetenv("ROS_DISTRO"), 0);
+  const auto dir = std::filesystem::path(testing::TempDir());
+  const auto input = (dir / "ros_distro.template").string();
+  const auto output = (dir / "ros_distro.out").string();
+  std::ofstream(input) << "[{{ ROS_DISTRO }}]";
+
+  rosidlcpp_core::GeneratorBase generator;
+  generator.write_template(generator.parse_template(input), json::object(), output);
+
+  std::ifstream file(output);
+  const std::string text{std::istreambuf_iterator<char>(file), {}};
+  EXPECT_EQ(text, "[]");
 }
