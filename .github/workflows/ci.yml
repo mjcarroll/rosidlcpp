@@ -5,6 +5,12 @@ on:
     branches: [rolling, lyrical-parity]
   pull_request:
   workflow_dispatch:
+  # Weekly, to catch changes in stock rosidl.  The parity test expects two
+  # rosidl_generator_py outputs to differ (EXPECTED_DIFFERENCES in
+  # test/parity/parity.py) until a Lyrical release includes ros2/rosidl_python#285;
+  # it then fails, and that entry should be removed.
+  schedule:
+    - cron: '0 6 * * 1'
 
 jobs:
   lyrical:
@@ -22,6 +28,8 @@ jobs:
       - name: Install dependencies
         run: |
           apt-get update
+          # The image can lag the archive, and the point is to compare with current rosidl.
+          apt-get upgrade -y
           rosdep update --rosdistro lyrical
           rosdep install --from-paths src --ignore-src -y --rosdistro lyrical
 
